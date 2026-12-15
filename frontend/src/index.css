@@ -62,3 +62,32 @@ button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
+.admin-panel {
+  display: grid;
+  gap: 20px;
+}
+
+form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+input,
+select {
+  padding: 10px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font: inherit;
+  max-width: 100%;
+}
+
+.user-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 12px 0;
+}

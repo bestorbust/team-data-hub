@@ -1,0 +1,236 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import { isAxiosError } from 'axios'
+
+import {
+  getOrganisations,
+  getTeams,
+  getUsers,
+  getMemberships,
+  createOrganisation,
+  createTeam,
+  inviteUser,
+  updateUserStatus,
+} from '../api/admin'
+
+import type {
+  Organisation,
+  Team,
+  User,
+  TeamAssignment,
+} from '../types/auth'
+
+export default function Admin() {
+  const [orgs, setOrgs] = useState<Organisation[]>([])
+  const [teams, setTeams] = useState<Team[]>([])
+  const [users, setUsers] = useState<User[]>([])
+  const [assignments, setAssignments] = useState<TeamAssignment[]>([])
+
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  function showError(err: unknown) {
+    setError(
+      isAxiosError(err) && typeof err.response?.data?.detail === 'string'
+        ? err.response.data.detail
+        : 'Request failed'
+    )
+  }
+
+  async function loadData() {
+    const [o, t, u, m] = await Promise.all([
+      getOrganisations(),
+      getTeams(),
+      getUsers(),
+      getMemberships(),
+    ])
+
+    setOrgs(o)
+    setTeams(t)
+    setUsers(u)
+    setAssignments(m)
+  }
+
+  useEffect(() => {
+    loadData().catch(showError)
+  }, [])
+
+  async function runAction(action: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    setMessage('')
+
+    try {
+      await action()
+      await loadData()
+      setMessage('Changes saved successfully')
+    } catch (err) {
+      showError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function submitOrganisation(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+
+    const data = new FormData(e.currentTarget)
+
+    void runAction(() =>
+      createOrganisation(String(data.get('name')))
+    )
+  }
+
+  function submitTeam(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+
+    const data = new FormData(e.currentTarget)
+
+    void runAction(() =>
+      createTeam(
+        String(data.get('name')),
+        Number(data.get('organisation_id'))
+      )
+    )
+  }
+
+  function submitUser(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+
+    const data = new FormData(e.currentTarget)
+
+    void runAction(() =>
+      inviteUser(
+        String(data.get('name')),
+        String(data.get('email')),
+        Number(data.get('team_id')),
+        String(data.get('role'))
+      )
+    )
+  }
+
+  return (
+    <div className="admin-panel">
+      <h2>Administration</h2>
+
+      {message && <p className="success">{message}</p>}
+      {error && <p className="error">{error}</p>}
+
+      <section className="status-card">
+        <h3>Create organisation</h3>
+
+        <form onSubmit={submitOrganisation}>
+          <input
+            name="name"
+            placeholder="Organisation name"
+            required
+          />
+
+          <button disabled={busy}>Create organisation</button>
+        </form>
+
+        {orgs.map(org => (
+          <p key={org.id}>{org.name}</p>
+        ))}
+      </section>
+
+      <section className="status-card">
+        <h3>Create team</h3>
+
+        <form onSubmit={submitTeam}>
+          <select name="organisation_id" required>
+            <option value="">Select organisation</option>
+
+            {orgs.map(org => (
+              <option key={org.id} value={org.id}>
+                {org.name}
+              </option>
+            ))}
+          </select>
+
+          <input name="name" placeholder="Team name" required />
+
+          <button disabled={busy || !orgs.length}>
+            Create team
+          </button>
+        </form>
+      </section>
+
+      <section className="status-card">
+        <h3>Invite user or update role</h3>
+
+        <form onSubmit={submitUser}>
+          <input name="name" placeholder="Full name" required />
+
+          <input
+            name="email"
+            type="email"
+            placeholder="Google account email"
+            required
+          />
+
+          <select name="team_id" required>
+            <option value="">Select team</option>
+
+            {teams.map(team => (
+              <option key={team.id} value={team.id}>
+                {orgs.find(o => o.id === team.organisation_id)?.name}
+                {' — '}{team.name}
+              </option>
+            ))}
+          </select>
+
+          <select name="role">
+            <option value="member">Member</option>
+            <option value="manager">Manager</option>
+          </select>
+
+          <button disabled={busy || !teams.length}>
+            Save membership
+          </button>
+        </form>
+      </section>
+
+      <section className="status-card">
+        <h3>Users</h3>
+
+        {users.map(user => (
+          <div className="user-row" key={user.id}>
+            <div>
+              <strong>{user.name}</strong>
+              <p>{user.email}</p>
+              <small>
+                {user.platform_role || 'Team user'} —
+                {user.is_active ? ' Active' : ' Disabled'}
+              </small>
+            </div>
+
+            {!user.platform_role && (
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void runAction(() =>
+                    updateUserStatus(user.id, !user.is_active)
+                  )
+                }
+              >
+                {user.is_active ? 'Disable' : 'Enable'}
+              </button>
+            )}
+          </div>
+        ))}
+      </section>
+
+      <section className="status-card">
+        <h3>Team assignments</h3>
+
+        {assignments.map(item => (
+          <p key={`${item.user_id}-${item.team_id}`}>
+            {item.name} — {item.team} — {item.role}
+          </p>
+        ))}
+      </section>
+    </div>
+  )
+}

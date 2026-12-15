@@ -5,6 +5,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import text
 from app.database import get_engine
 from app.api.auth import router as auth_router
+from app.api.admin import router as admin_router
 
 app = FastAPI(
     title="DataHub API",
@@ -42,6 +43,7 @@ def database_health():
 
 
 app.include_router(auth_router)
+app.include_router(admin_router)
     
 # Keep this route after all API routes.
 @app.get("/{path:path}", include_in_schema=False)

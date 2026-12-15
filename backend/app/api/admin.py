@@ -1,0 +1,267 @@
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.auth.security import require_admin, require_app_request
+from app.models import (
+    User,
+    Organisation,
+    Team,
+    OrganisationMembership,
+    TeamMembership
+)
+
+
+router = APIRouter(
+    prefix="/api/admin",
+    tags=["Administration"],
+    dependencies=[
+        Depends(require_admin),
+        Depends(require_app_request)
+    ]
+)
+
+
+class NameRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+
+
+class TeamRequest(NameRequest):
+    organisation_id: int
+
+
+class InviteRequest(NameRequest):
+    email: EmailStr
+    team_id: int
+    role: Literal["manager", "member"]
+
+
+class AccountStatusRequest(BaseModel):
+    is_active: bool
+
+
+@router.get("/organisations")
+def list_organisations(db: Session = Depends(get_db)):
+    organisations = db.scalars(
+        select(Organisation).order_by(Organisation.id)
+    ).all()
+
+    return [
+        {"id": org.id, "name": org.name}
+        for org in organisations
+    ]
+
+
+@router.post("/organisations", status_code=201)
+def create_organisation(
+    payload: NameRequest,
+    db: Session = Depends(get_db)
+):
+
+    name = payload.name.strip()
+
+    if not name:
+        raise HTTPException(422, "Name required")
+
+    organisation = Organisation(name=name)
+
+    db.add(organisation)
+    db.commit()
+    db.refresh(organisation)
+
+    return {
+        "id": organisation.id,
+        "name": organisation.name
+    }
+
+
+@router.get("/teams")
+def list_teams(db: Session = Depends(get_db)):
+    teams = db.scalars(
+        select(Team).order_by(Team.id)
+    ).all()
+
+    return [
+        {
+            "id": team.id,
+            "name": team.name,
+            "organisation_id": team.organisation_id
+        }
+        for team in teams
+    ]
+
+
+@router.post("/teams", status_code=201)
+def create_team(
+    payload: TeamRequest,
+    db: Session = Depends(get_db)
+):
+
+    if not db.get(Organisation, payload.organisation_id):
+        raise HTTPException(404, "Organisation not found")
+
+    name = payload.name.strip()
+
+    if not name:
+        raise HTTPException(422, "Name required")
+
+    existing = db.scalar(
+        select(Team).where(
+            Team.name == name,
+            Team.organisation_id == payload.organisation_id
+        )
+    )
+
+    if existing:
+        raise HTTPException(409, "Team already exists")
+
+    team = Team(
+        name=name,
+        organisation_id=payload.organisation_id
+    )
+
+    db.add(team)
+    db.commit()
+    db.refresh(team)
+
+    return {"id": team.id, "name": team.name}
+
+
+@router.post("/invite")
+def invite_user(
+    payload: InviteRequest,
+    db: Session = Depends(get_db)
+):
+
+    team = db.get(Team, payload.team_id)
+
+    if not team:
+        raise HTTPException(404, "Team not found")
+
+    email = str(payload.email).lower()
+
+    user = db.scalar(
+        select(User).where(User.email == email)
+    )
+
+    if user is None:
+        user = User(
+            email=email,
+            name=payload.name.strip(),
+            is_active=True
+        )
+
+        db.add(user)
+        db.flush()
+
+    if user.platform_role == "admin":
+        raise HTTPException(409, "Platform administrator account")
+
+    org_key = (user.id, team.organisation_id)
+
+    if not db.get(OrganisationMembership, org_key):
+        db.add(
+            OrganisationMembership(
+                user_id=user.id,
+                organisation_id=team.organisation_id
+            )
+        )
+        db.flush()
+
+    membership = db.get(
+        TeamMembership, (user.id, team.id)
+    )
+
+    if membership:
+        membership.role_id = payload.role
+
+    else:
+        db.add(
+            TeamMembership(
+                user_id=user.id,
+                team_id=team.id,
+                organisation_id=team.organisation_id,
+                role_id=payload.role
+            )
+        )
+
+    db.commit()
+
+    return {
+        "message": "User membership saved",
+        "user_id": user.id
+    }
+
+
+@router.get("/users")
+def list_users(db: Session = Depends(get_db)):
+
+    users = db.scalars(
+        select(User).order_by(User.id).limit(100)
+    ).all()
+
+    return [
+        {
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "is_active": user.is_active,
+            "platform_role": user.platform_role
+        }
+        for user in users
+    ]
+
+
+@router.get("/memberships")
+def list_memberships(
+    db: Session = Depends(get_db)
+):
+
+    rows = db.execute(
+        select(TeamMembership, User, Team)
+        .join(User, User.id == TeamMembership.user_id)
+        .join(Team, Team.id == TeamMembership.team_id)
+        .order_by(User.id, Team.id)
+        .limit(100)
+    ).all()
+
+    return [
+        {
+            "user_id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "team_id": team.id,
+            "team": team.name,
+            "organisation_id": team.organisation_id,
+            "role": membership.role_id
+        }
+        for membership, user, team in rows
+    ]
+
+
+@router.patch("/users/{user_id}/status")
+def update_account_status(
+    user_id: int,
+    payload: AccountStatusRequest,
+    db: Session = Depends(get_db)
+):
+
+    user = db.get(User, user_id)
+
+    if not user:
+        raise HTTPException(404, "User not found")
+
+    if user.platform_role == "admin":
+        raise HTTPException(
+            403, "Cannot disable platform administrator"
+        )
+
+    user.is_active = payload.is_active
+
+    db.commit()
+
+    return {"message": "Account status updated"}

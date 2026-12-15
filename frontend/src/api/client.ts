@@ -6,6 +6,7 @@ const api = axios.create({
 
   headers: {
     'Content-Type': 'application/json',
+    'X-DataHub-Request': '1',
   },
 })
 
