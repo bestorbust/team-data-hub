@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isAxiosError } from 'axios'
+import Integrations from './Integrations'
+
 
 import {
   getOrganisations,
@@ -231,6 +233,7 @@ export default function Admin() {
           </p>
         ))}
       </section>
+      <Integrations organisations={orgs} />
     </div>
   )
 }

@@ -8,3 +8,4 @@ from app.models.identity import (
 )
 
 from app.models.session import AuthSession
+from app.models.integration import Integration

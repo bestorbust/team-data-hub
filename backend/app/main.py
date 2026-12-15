@@ -7,6 +7,16 @@ from app.database import get_engine
 from app.api.auth import router as auth_router
 from app.api.admin import router as admin_router
 
+from app.api.integrations import router as integrations_router
+
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import (
+    request_validation_exception_handler
+)
+from fastapi.responses import JSONResponse
+
+
 app = FastAPI(
     title="DataHub API",
     description="Multi-tenant workplace data integration platform",
@@ -44,7 +54,31 @@ def database_health():
 
 app.include_router(auth_router)
 app.include_router(admin_router)
-    
+app.include_router(integrations_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(
+    request: Request,
+    exc: RequestValidationError
+):
+
+    if request.url.path.startswith(
+        "/api/admin/integrations"
+    ):
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": "Invalid integration configuration"
+            }
+        )
+
+    return await request_validation_exception_handler(
+        request,
+        exc
+    )
+
+
 # Keep this route after all API routes.
 @app.get("/{path:path}", include_in_schema=False)
 def serve_frontend(path: str):
