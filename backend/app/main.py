@@ -2,6 +2,9 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from sqlalchemy import text
+from app.database import get_engine
+
 
 app = FastAPI(
     title="DataHub API",
@@ -20,7 +23,24 @@ def health_check():
         "version": "0.1.0"
     }
 
+@app.get("/api/health/db", tags=["Health"])
+def database_health():
+    try:
+        with get_engine().connect() as connection:
+            connection.execute(text("SELECT 1"))
 
+        return {
+            "status": "healthy",
+            "database": "connected"
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="Database unavailable"
+        )
+
+    
 # Keep this route after all API routes.
 @app.get("/{path:path}", include_in_schema=False)
 def serve_frontend(path: str):
