@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isAxiosError } from 'axios'
-
+import SyncPanel from '../components/SyncPanel'
 import {
   getIntegrations,
   connectIntegration,
@@ -30,11 +30,35 @@ export default function Integrations({ organisations }: Props) {
   const [message, setMessage] = useState('')
 
   useEffect(() => {
-    getIntegrations()
-      .then(setItems)
-      .catch(() => setError('Unable to load integrations'))
-  }, [])
 
+  let active = true
+
+  async function refresh() {
+
+    try {
+
+      const data = await getIntegrations()
+
+      if (active) setItems(data)
+
+    } catch {
+
+      if (active) setError('Unable to load integrations')
+    }
+  }
+
+  void refresh()
+
+  const timer = window.setInterval(refresh, 5000)
+
+  return () => {
+
+    active = false
+
+    window.clearInterval(timer)
+  }
+
+}, [])
   async function runAction(action: () => Promise<unknown>) {
 
     setBusy(true)
@@ -250,6 +274,8 @@ export default function Integrations({ organisations }: Props) {
 
         </div>
       ))}
+
+      <SyncPanel integrations={items} />
 
     </section>
   )

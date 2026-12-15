@@ -1,7 +1,97 @@
 from cryptography.fernet import Fernet
 
+from app.main import app
+from app.database import get_db
 from app.models import Integration
+
 import app.api.integrations as integrations
+
+
+def test_login_required(client):
+
+    assert client.get(
+        "/api/auth/me"
+    ).status_code == 401
+
+
+def test_uninvited_user(client):
+
+    response = client.post(
+        "/api/auth/google",
+        json={"credential": "unknown"}
+    )
+
+    assert response.status_code == 403
+
+
+def test_admin_login(client):
+
+    response = client.post(
+        "/api/auth/google",
+        json={"credential": "admin"}
+    )
+
+    assert response.status_code == 200
+
+    profile = client.get("/api/auth/me").json()
+
+    assert profile["platform_role"] == "admin"
+
+
+def test_member_cannot_create_organisation(client):
+
+    client.post(
+        "/api/auth/google",
+        json={"credential": "member"}
+    )
+
+    response = client.post(
+        "/api/admin/organisations",
+        json={"name": "DataHub"}
+    )
+
+    assert response.status_code == 403
+
+
+def test_admin_can_create_organisation(client):
+
+    client.post(
+        "/api/auth/google",
+        json={"credential": "admin"}
+    )
+
+    response = client.post(
+        "/api/admin/organisations",
+        json={"name": "DataHub"}
+    )
+
+    assert response.status_code == 201
+
+
+def test_logout(client):
+
+    client.post(
+        "/api/auth/google",
+        json={"credential": "admin"}
+    )
+
+    client.post("/api/auth/logout")
+
+    assert client.get(
+        "/api/auth/me"
+    ).status_code == 401
+
+
+def test_missing_csrf_header(client):
+
+    client.headers.pop("X-DataHub-Request")
+
+    response = client.post(
+        "/api/auth/google",
+        json={"credential": "admin"}
+    )
+
+    assert response.status_code == 403
 
 
 def test_connect_provider(client, monkeypatch):
@@ -110,5 +200,4 @@ def test_invalid_provider(client):
     )
 
     assert response.status_code == 422
-
-    assert "test-secret-token" not in response.tex 
+    assert "test-secret-token" not in response.text

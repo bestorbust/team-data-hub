@@ -15,7 +15,7 @@ from fastapi.exception_handlers import (
     request_validation_exception_handler
 )
 from fastapi.responses import JSONResponse
-
+from app.api.sync import router as sync_router
 
 app = FastAPI(
     title="DataHub API",
@@ -55,7 +55,7 @@ def database_health():
 app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(integrations_router)
-
+app.include_router(sync_router)
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(

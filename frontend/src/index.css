@@ -91,3 +91,20 @@ select {
   border-bottom: 1px solid #e2e8f0;
   padding: 12px 0;
 }
+
+.sync-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.sync-table th,
+.sync-table td {
+  padding: 12px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+.sync-table th {
+  background: #f1f5f9;
+}

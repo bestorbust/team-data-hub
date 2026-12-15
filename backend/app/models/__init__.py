@@ -9,3 +9,10 @@ from app.models.identity import (
 
 from app.models.session import AuthSession
 from app.models.integration import Integration
+
+from app.models.provider_data import (
+    RawProviderData,
+    ProviderRecord
+)
+
+from app.models.sync_run import SyncRun

@@ -29,6 +29,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/app ./app
 
+COPY backend/scripts ./scripts
+COPY backend/migrations ./migrations
+COPY backend/alembic.ini ./alembic.ini
+
 COPY --from=frontend-builder /frontend/dist ./static
 
 RUN useradd --create-home appuser
