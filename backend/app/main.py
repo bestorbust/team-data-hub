@@ -4,7 +4,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from sqlalchemy import text
 from app.database import get_engine
-
+from app.api.auth import router as auth_router
 
 app = FastAPI(
     title="DataHub API",
@@ -40,6 +40,8 @@ def database_health():
             detail="Database unavailable"
         )
 
+
+app.include_router(auth_router)
     
 # Keep this route after all API routes.
 @app.get("/{path:path}", include_in_schema=False)

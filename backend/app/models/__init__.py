@@ -6,3 +6,5 @@ from app.models.identity import (
     OrganisationMembership,
     TeamMembership
 )
+
+from app.models.session import AuthSession
