@@ -1,4 +1,7 @@
-from fastapi import FastAPI
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 
 app = FastAPI(
     title="DataHub API",
@@ -6,12 +9,51 @@ app = FastAPI(
     version="0.1.0"
 )
 
+STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
+
 
 @app.get("/api/health", tags=["Health"])
 def health_check():
     return {
         "status": "healthy",
         "service": "DataHub",
-        "version": "0.1.0",
-        
+        "version": "0.1.0"
     }
+
+
+# Keep this route after all API routes.
+@app.get("/{path:path}", include_in_schema=False)
+def serve_frontend(path: str):
+
+    # Unknown API routes must return 404, not React HTML.
+    if path == "api" or path.startswith("api/"):
+        raise HTTPException(status_code=404)
+
+    if not STATIC_DIR.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Frontend build not available"
+        )
+
+    root = STATIC_DIR.resolve()
+    requested_file = (root / path).resolve()
+
+    # Prevent accessing files outside the frontend directory.
+    if not requested_file.is_relative_to(root):
+        raise HTTPException(status_code=404)
+
+    if requested_file.is_file():
+        return FileResponse(requested_file)
+
+    if path.startswith("assets/"):
+        raise HTTPException(status_code=404)
+
+    index_file = root / "index.html"
+
+    if index_file.is_file():
+        return FileResponse(
+            index_file,
+            headers={"Cache-Control": "no-cache"}
+        )
+
+    raise HTTPException(status_code=404)

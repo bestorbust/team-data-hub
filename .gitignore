@@ -37,3 +37,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+gha-creds-*.json
+backend/static/
