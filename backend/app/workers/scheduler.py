@@ -44,7 +44,8 @@ def enqueue_due_jobs(db, interval_minutes=30):
                 db.add(
                     SyncRun(
                         integration_id=integration_id,
-                        status="queued"
+                        status="queued",
+                        mode="incremental"
                     )
                 )
 

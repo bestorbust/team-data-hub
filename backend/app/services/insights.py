@@ -41,7 +41,7 @@ def public_item(row):
     return {
         "id": row.id,
         "kind": row.kind,
-        "title": row.title.split("\n", 1)[0][:240],
+        "title": row.title.strip().split("\n", 1)[0][:240] or "Untitled activity",
         "status": row.status,
         "url": row.external_url,
         "key": row.details.get("key"),
@@ -68,6 +68,7 @@ def team_insights(db, user, team_id, now=None):
     overdue = []
     pending = []
     meetings = []
+    due_soon = []
     linked = []
     unclassified = 0
     for row, provider, synced, state in db.execute(query):
@@ -88,6 +89,8 @@ def team_insights(db, user, team_id, now=None):
                 overdue.append((due, row))
             elif category != "done":
                 unclassified += 1
+        elif due and row.details.get("status_category") != "done" and now.date() <= due <= (now + timedelta(days=MEETING_DAYS)).date():
+            due_soon.append((due, row))
 
     changes = defaultdict(list)
     for row in activity:
@@ -99,7 +102,7 @@ def team_insights(db, user, team_id, now=None):
             continue
         # Different Jira sites can share a key even within one team.
         matches = [issues[key][0] for key in sorted(references(row)) if len(issues.get(key, ())) == 1]
-        if row.kind in {"github_pr", "github_commit"}:
+        if row.kind in {"github_pr", "github_commit", "slack_message", "teams_message"}:
             for issue in matches:
                 changes[issue.id].append(row)
             if matches:
@@ -132,6 +135,14 @@ def team_insights(db, user, team_id, now=None):
     overdue.sort(key=lambda pair: pair[0])
     pending.reverse()
     meetings.reverse()
+    agenda = [
+        {**public_item(row), "agenda_date": when, "category": "Meeting"}
+        for row, _matches in meetings
+    ] + [
+        {**public_item(row), "agenda_date": due, "category": "Task deadline"}
+        for due, row in due_soon
+    ]
+    agenda.sort(key=lambda item: (str(item["agenda_date"]), item["title"].casefold()))
     return {
         "as_of": now,
         "pr_days": PR_DAYS,
@@ -141,5 +152,6 @@ def team_insights(db, user, team_id, now=None):
         "overdue": section(overdue, overdue_item),
         "pending": section(pending, pending_item),
         "meetings": section(meetings, with_links),
+        "agenda": {"total": len(agenda), "items": agenda[:MAX_ITEMS]},
         "linked": section(linked, with_links),
     }

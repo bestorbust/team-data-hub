@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from app.api.sync import router as sync_router
 from app.api.access import router as access_router
 from app.api.workspace import router as workspace_router
+from app.api.webhooks import router as webhooks_router
 
 
 app = FastAPI(
@@ -61,6 +62,7 @@ app.include_router(integrations_router)
 app.include_router(sync_router)
 app.include_router(access_router)
 app.include_router(workspace_router)
+app.include_router(webhooks_router)
 
 
 @app.exception_handler(RequestValidationError)

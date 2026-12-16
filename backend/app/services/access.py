@@ -16,7 +16,9 @@ ACTIVITY_KINDS = (
     "github_commit",
     "github_pr",
     "jira_issue",
-    "calendar_event"
+    "calendar_event",
+    "slack_message",
+    "teams_message"
 )
 
 
@@ -32,9 +34,11 @@ def personal_identity_match(db, user_id):
         ),
 
         and_(
-            Integration.provider.in_(["github", "calendar"]),
+            Integration.provider.in_(["github", "calendar", "teams"]),
             func.lower(ProviderRecord.actor) == actor
-        )
+        ),
+
+        and_(Integration.provider == "slack", ProviderRecord.actor == actor)
     )
 
     # Calendar attendees can also see their own meetings.

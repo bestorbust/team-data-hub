@@ -25,6 +25,8 @@ class SyncRun(Base):
         String(20), default="queued"
     )
 
+    mode: Mapped[str] = mapped_column(String(20), default="full", server_default="full")
+
     raw_count: Mapped[int | None] = mapped_column(Integer)
 
     processed_count: Mapped[int | None] = mapped_column(Integer)

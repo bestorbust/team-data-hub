@@ -1,12 +1,15 @@
 from app.integrations.github import GitHubProvider
 from app.integrations.jira import JiraProvider
 from app.integrations.calendar import CalendarProvider
+from app.integrations.collaboration import SlackProvider, TeamsProvider
 
 
 PROVIDERS = {
     "github": GitHubProvider,
     "jira": JiraProvider,
-    "calendar": CalendarProvider
+    "calendar": CalendarProvider,
+    "slack": SlackProvider,
+    "teams": TeamsProvider
 }
 
 

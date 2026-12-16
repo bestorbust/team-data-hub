@@ -54,11 +54,18 @@ class Integration(Base):
         nullable=True
     )
 
+    webhook_secret_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    webhook_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    sync_cursor: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
     __table_args__ = (
         UniqueConstraint(
+            "organisation_id",
             "provider",
             "external_key",
-            name="uq_provider_external_key"
+            name="uq_org_provider_external_key"
         ),
 
         UniqueConstraint(
@@ -68,8 +75,8 @@ class Integration(Base):
         ),
 
         CheckConstraint(
-            "provider IN ('jira', 'github', 'calendar')",
+            "provider IN ('jira', 'github', 'calendar', 'slack', 'teams')",
             name="ck_integration_provider"
         ),
     )
-    
+

@@ -7,6 +7,8 @@ account's visible activity and missing assignments.
 2. Connect the organisation's GitHub, Jira and secondary Calendar sources.
    A connection belongs to one organisation. Keep source credentials separate
    from member sign-in accounts.
+   If organisations share a provider site, create a separate connection in each
+   organisation and assign only the required resources to its teams.
 3. Invite each person's Google email to the correct team. Choose Manager for
    team-wide activity or Member for personal activity. The invite form registers
    access in DataHub. It does not send invitations to upstream providers.

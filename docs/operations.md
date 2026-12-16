@@ -58,6 +58,26 @@ Pull requests cannot trigger deployment. No service account key is needed in Git
 
 ## Safety and operations
 
+### Collaboration provider setup
+
+- Slack needs a bot token with `auth.test`, `users:read`, `channels:read`,
+  `groups:read` and `channels:history` access. Invite the app to each private
+  channel to collect it. Assign discovered channel resources to teams and map
+  each member's exact Slack user ID.
+- Microsoft Teams uses an Entra application client ID, tenant ID and client
+  secret. Grant Graph application permissions for team, channel and channel
+  message reads, then obtain tenant administrator consent. Assign discovered
+  team or channel resources and map member Entra user IDs.
+- Both credentials are encrypted at rest. Members need a resource assignment
+  and a matching identity. Managers can see assigned resources. Review workspace
+  policies before connecting private channels.
+- Webhook secrets are shown once. Set the secret in the GitHub or Jira webhook
+  configuration. The receiver verifies the provider's HMAC signature header.
+  Rotate a secret if it is lost. Bodies are size-limited and discarded after
+  verification.
+- Incremental refresh merges changed records. Full reconciliation runs at least
+  every 24 hours to repair missed changes and deletions. Provider limits still apply.
+
 - Keep local environment files, downloaded credentials and build credentials
   out of Git and Docker. Provider tokens are encrypted with Fernet. Protect
   backups and database access because the raw provider payloads contain

@@ -15,7 +15,7 @@ from app.workers.locks import integration_lock
 from app.workers.errors import describe_error
 from contextlib import nullcontext
 
-def run_one(integration_id, provider, stage="all", lock_held=False):
+def run_one(integration_id, provider, stage="all", lock_held=False, mode="full"):
 
     started = perf_counter()
 
@@ -54,8 +54,10 @@ def run_one(integration_id, provider, stage="all", lock_held=False):
 
                         current_stage = "collection"
 
-                        result["raw_count"] = collect_one(
-                            integration_id
+                        result["raw_count"] = (
+                            collect_one(integration_id)
+                            if mode == "full"
+                            else collect_one(integration_id, mode)
                         )
 
                     if stage in {"process", "all"}:

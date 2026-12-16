@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import SyncPanel from '../components/SyncPanel'
+import api from '../api/client'
 import {
   getIntegrations,
   connectIntegration,
@@ -30,6 +31,7 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [webhook, setWebhook] = useState<{ endpoint: string, secret: string, provider: Provider } | null>(null)
 
   useEffect(() => {
 
@@ -116,6 +118,7 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
       payload.email = String(data.get('email'))
       payload.cloud_id = String(data.get('cloud_id'))
     }
+    if (provider === 'teams') payload.client_id = String(data.get('client_id'))
 
     void runAction(async () => {
 
@@ -167,6 +170,8 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
           <option value="github">GitHub</option>
           <option value="jira">Jira</option>
           <option value="calendar">Google Calendar</option>
+          <option value="slack">Slack</option>
+          <option value="teams">Microsoft Teams</option>
         </select>
 
         {provider === 'github' && (
@@ -215,12 +220,21 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
           />
         )}
 
+        {provider === 'slack' && (
+          <input name="account" placeholder="Slack workspace ID (T…)" defaultValue={editing?.configuration.account} required />
+        )}
+
+        {provider === 'teams' && <>
+          <input name="account" placeholder="Microsoft Entra tenant ID" defaultValue={editing?.configuration.account} required />
+          <input name="client_id" placeholder="Application (client) ID" defaultValue={editing?.configuration.client_id} required />
+        </>}
+
         {provider !== 'calendar' && (
           <input
             name="token"
             type="password"
             autoComplete="off"
-            placeholder="Read-only API token"
+            placeholder={provider === 'teams' ? 'Application client secret' : provider === 'slack' ? 'Slack bot token (xoxb-…)': 'Read-only API token'}
             required
           />
         )}
@@ -278,6 +292,13 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
                 Test connection
               </button>
 
+              {(item.provider === 'github' || item.provider === 'jira') && <button disabled={busy} onClick={() => void runAction(async () => {
+                const { data } = await api.post(`/admin/integrations/${item.id}/webhook-secret`)
+                setWebhook(data)
+              })}>
+                Create webhook secret
+              </button>}
+
               <button
                 disabled={busy}
                 onClick={() => {
@@ -295,6 +316,16 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
 
         </div>
       ))}
+
+      {webhook && <section className="status-card" role="status">
+        <h3>Webhook receiver credentials</h3>
+        <p>Copy this secret now. It is shown once. {webhook.provider === 'github'
+          ? 'Set it as the GitHub webhook secret. GitHub signatures are checked using X-Hub-Signature-256.'
+          : 'Set it in the Jira webhook configuration. Jira signatures are checked using X-Hub-Signature.'}</p>
+        <p>Endpoint: <code>{window.location.origin}{webhook.endpoint}</code></p>
+        <p>Secret: <code>{webhook.secret}</code></p>
+        <button onClick={() => setWebhook(null)}>Hide secret</button>
+      </section>}
 
       {/* <SyncPanel integrations={items} /> */}
 

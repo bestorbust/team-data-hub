@@ -41,13 +41,11 @@ def github_pages(provider, path, params=None):
     raise ProviderError("GitHub pagination limit reached")
 
 
-def collect_github(provider):
+def collect_github(provider, cursor=None):
 
     account = provider.config["account"]
 
-    since = (
-        datetime.now(timezone.utc) - timedelta(days=90)
-    ).isoformat()
+    since = cursor or (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
 
     repositories = github_pages(
         provider,
@@ -93,13 +91,14 @@ def collect_github(provider):
         for pr in github_pages(
             provider,
             f"{path}/pulls",
-            {"state": "all"}
+            {"state": "all", "sort": "updated", "direction": "desc"}
         ):
-
-            yield record(
-                "github_pr", repo_key,
-                pr["id"], pr
-            )
+            if cursor and pr.get("updated_at"):
+                updated = datetime.fromisoformat(pr["updated_at"].replace("Z", "+00:00"))
+                checkpoint = datetime.fromisoformat(cursor.replace("Z", "+00:00"))
+                if updated < checkpoint:
+                    break
+            yield record("github_pr", repo_key, pr["id"], pr)
 
 
 def jira_offset_pages(provider, path):
@@ -133,7 +132,7 @@ def jira_offset_pages(provider, path):
     raise ProviderError("Jira pagination limit reached")
 
 
-def collect_jira(provider):
+def collect_jira(provider, cursor=None):
 
     projects = jira_offset_pages(
         provider, "/rest/api/3/project/search"
@@ -153,11 +152,9 @@ def collect_jira(provider):
             project_id, project
         )
 
+        updated_clause = " AND updated >= -1d" if cursor else ""
         params = {
-            "jql": (
-                f"project = {project_id} "
-                "ORDER BY updated DESC"
-            ),
+            "jql": f"project = {project_id}{updated_clause} ORDER BY updated DESC",
             "maxResults": 100,
             "fields": (
                 "summary,status,priority,assignee,"
@@ -251,7 +248,7 @@ def jira_board_issues(provider, board_id):
     )
 
 
-def collect_calendar(provider):
+def collect_calendar(provider, cursor=None):
 
     account = provider.config["account"]
 
@@ -284,6 +281,9 @@ def collect_calendar(provider):
         "showDeleted": "false",
         "maxResults": 250
     }
+    if cursor:
+        params["updatedMin"] = cursor
+        params["showDeleted"] = "true"
 
     for _ in range(MAX_PAGES):
 
@@ -305,7 +305,7 @@ def collect_calendar(provider):
             }:
                 continue
 
-            if event.get("status") == "cancelled":
+            if event.get("status") == "cancelled" and not cursor:
                 continue
 
             yield record(
@@ -323,15 +323,77 @@ def collect_calendar(provider):
     raise ProviderError("Calendar pagination limit reached")
 
 
+def slack_pages(provider, method, params=None):
+    cursor = None
+    for _ in range(MAX_PAGES):
+        result = provider.get(f"https://slack.com/api/{method}", headers=provider.headers(), params={**(params or {}), "limit": 200, **({"cursor": cursor} if cursor else {})})
+        if not result.get("ok"):
+            raise ProviderError("Slack API request failed")
+        yield from result.get("members", result.get("channels", result.get("messages", [])))
+        cursor = (result.get("response_metadata") or {}).get("next_cursor")
+        if not cursor:
+            return
+    raise ProviderError("Slack pagination limit reached")
+
+
+def collect_slack(provider, cursor=None):
+    account = provider.config["account"]
+    users = {user["id"]: user.get("real_name") or user.get("name") for user in slack_pages(provider, "users.list")}
+    channels = slack_pages(provider, "conversations.list", {"types": "public_channel,private_channel", "exclude_archived": "true"})
+    for channel in channels:
+        channel_key = f"channel:{channel['id']}"
+        yield record("slack_channel", channel_key, channel["id"], channel)
+        params = {"channel": channel["id"]}
+        if cursor:
+            params["oldest"] = str(datetime.fromisoformat(cursor.replace("Z", "+00:00")).timestamp())
+        for message in slack_pages(provider, "conversations.history", params):
+            if message.get("subtype") == "channel_join" or not message.get("user"):
+                continue
+            payload = {**message, "author_name": users.get(message["user"]), "channel_name": channel.get("name")}
+            yield record("slack_message", channel_key, message.get("ts", ""), payload)
+
+
+def graph_pages(provider, url, params=None):
+    for _ in range(MAX_PAGES):
+        if not url:
+            return
+        result = provider.get(url, headers=provider.headers(), params=params)
+        if not isinstance(result.get("value"), list):
+            raise ProviderError("Invalid Microsoft Graph page")
+        yield from result["value"]
+        url = result.get("@odata.nextLink")
+        params = None
+    if url:
+        raise ProviderError("Microsoft Graph pagination limit reached")
+
+
+def collect_teams(provider, cursor=None):
+    base = "https://graph.microsoft.com/v1.0"
+    for team in graph_pages(provider, f"{base}/teams", {"$top": 100}):
+        team_id = team["id"]
+        team_key = f"team:{team_id}"
+        yield record("teams_team", team_key, team_id, team)
+        for channel in graph_pages(provider, f"{base}/teams/{team_id}/channels", {"$top": 100}):
+            channel_key = f"{team_key}:channel:{channel['id']}"
+            yield record("teams_channel", channel_key, channel["id"], channel)
+            messages_url = f"{base}/teams/{team_id}/channels/{channel['id']}/messages"
+            for message in graph_pages(provider, messages_url, {"$top": 50}):
+                if cursor and message.get("lastModifiedDateTime", "") < cursor:
+                    continue
+                yield record("teams_message", channel_key, message["id"], message)
+
+
 COLLECTORS = {
     "github": collect_github,
     "jira": collect_jira,
-    "calendar": collect_calendar
+    "calendar": collect_calendar,
+    "slack": collect_slack,
+    "teams": collect_teams
 }
 
 
-def collect_data(provider_type, provider):
+def collect_data(provider_type, provider, cursor=None):
 
     collector = COLLECTORS[provider_type]
 
-    return collector(provider)
+    return collector(provider, cursor)

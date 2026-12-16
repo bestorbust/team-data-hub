@@ -18,6 +18,7 @@ from app.models import (
     ExternalIdentity
 )
 from app.services.access import accessible_records
+from app.services.audit import record_audit
 
 
 router = APIRouter(
@@ -32,7 +33,10 @@ router = APIRouter(
 RESOURCE_KINDS = (
     "github_repo",
     "jira_project",
-    "calendar_resource"
+    "calendar_resource",
+    "slack_channel",
+    "teams_team",
+    "teams_channel"
 )
 
 
@@ -149,7 +153,7 @@ def access_configuration(db: Session = Depends(get_db)):
 
     actors = {}
     for source_id, provider, actor, assignee, author in observed:
-        value = actor if provider == "jira" else actor.lower()
+        value = actor if provider in {"jira", "slack"} else actor.lower()
         name = assignee if provider == "jira" else author
         names = actors.setdefault((source_id, value), set())
         if name:
@@ -220,6 +224,7 @@ def access_configuration(db: Session = Depends(get_db)):
 @router.post("/resources", status_code=201)
 def assign_resource(
     payload: ResourceRequest,
+    admin: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
 
@@ -250,6 +255,8 @@ def assign_resource(
         )
     )
 
+    record_audit(db, admin, "assign_resource", "team_resource", f"{team.id}:{integration.id}:{record.resource_key}", team.organisation_id, {"provider": integration.provider})
+
     save(db)
 
     return {"message": "Resource assigned"}
@@ -258,6 +265,7 @@ def assign_resource(
 @router.post("/identities", status_code=201)
 def assign_identity(
     payload: IdentityRequest,
+    admin: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
 
@@ -283,7 +291,7 @@ def assign_identity(
     if not actor:
         raise HTTPException(422, "Identity required")
 
-    if integration.provider in {"github", "calendar"}:
+    if integration.provider in {"github", "calendar", "teams"}:
         actor = actor.lower()
 
     db.add(
@@ -295,6 +303,8 @@ def assign_identity(
         )
     )
 
+    record_audit(db, admin, "assign_identity", "external_identity", f"{payload.user_id}:{integration.id}", integration.organisation_id, {"provider": integration.provider, "external_actor": actor})
+
     save(db)
 
     return {"message": "Identity assigned"}
@@ -303,6 +313,7 @@ def assign_identity(
 @router.delete("/resources/{mapping_id}")
 def remove_resource(
     mapping_id: int,
+    admin: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
 
@@ -311,6 +322,7 @@ def remove_resource(
     if not mapping:
         raise HTTPException(404, "Mapping not found")
 
+    record_audit(db, admin, "remove_resource", "team_resource", mapping_id, mapping.organisation_id, {"resource_key": mapping.resource_key})
     db.delete(mapping)
     db.commit()
 
@@ -318,28 +330,29 @@ def remove_resource(
 
 
 @router.patch("/resources/{mapping_id}")
-def edit_resource(mapping_id: int, payload: ResourceRequest, db: Session = Depends(get_db)):
+def edit_resource(mapping_id: int, payload: ResourceRequest, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     mapping = db.get(TeamResourceAccess, mapping_id)
     if not mapping:
         raise HTTPException(404, "Mapping not found")
     db.delete(mapping)
     db.flush()
-    return assign_resource(payload, db)
+    return assign_resource(payload, admin, db)
 
 
 @router.patch("/identities/{mapping_id}")
-def edit_identity(mapping_id: int, payload: IdentityRequest, db: Session = Depends(get_db)):
+def edit_identity(mapping_id: int, payload: IdentityRequest, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     mapping = db.get(ExternalIdentity, mapping_id)
     if not mapping:
         raise HTTPException(404, "Identity not found")
     db.delete(mapping)
     db.flush()
-    return assign_identity(payload, db)
+    return assign_identity(payload, admin, db)
 
 
 @router.delete("/identities/{mapping_id}")
 def remove_identity(
     mapping_id: int,
+    admin: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
 
@@ -348,6 +361,7 @@ def remove_identity(
     if not mapping:
         raise HTTPException(404, "Identity not found")
 
+    record_audit(db, admin, "remove_identity", "external_identity", mapping_id, mapping.organisation_id, {"external_actor": mapping.external_actor})
     db.delete(mapping)
     db.commit()
 

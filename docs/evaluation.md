@@ -2,10 +2,17 @@
 
 ## Local results
 
-The 16 December 2026 review covered the local working tree. The same 57 backend
-tests passed on in-memory SQLite and on a disposable PostgreSQL 16 database.
-PostgreSQL also passed the schema comparison, full migration rollback, upgrade
-and a repeated seed. The frontend passed lint and a production build.
+The earlier 16 December 2026 baseline covered the then-current working tree. Its
+57 backend tests passed on in-memory SQLite and on a disposable PostgreSQL 16
+database. PostgreSQL passed schema comparison, migration rollback and upgrade,
+and repeated seeding. The frontend passed lint and a production build.
+
+For the current non-GCP changes, **66 backend tests pass on in-memory SQLite**.
+Frontend lint and production build pass, Python compilation passes, and Alembic
+reports one migration head. The current migration was not applied to the managed
+database, and the latest schema was not checked on PostgreSQL because no separate
+local PostgreSQL test database is configured. Slack and Teams were tested with
+simulated provider responses, not live credentials.
 
 Tests used synthetic data and simulated provider responses. The UI checks used
 the built application with simulated HTTP responses in jsdom. They were run
@@ -41,6 +48,11 @@ Production sign-in, cloud deployment and concurrent traffic remain unverified.
 | Admin saves existing values in team, user and resource editors | Preserve existing configuration and complete the save | The editors closed after saving and the resource editor displayed success |
 | Admin filters the hosted Jira snapshot to Bug | Show the two stored bugs | Both bug rows appeared with their Bug labels |
 | Apply migrations, roll back, reapply and seed twice | Recreate the schema and keep one initial admin | Schema check passed, rollback and reapply succeeded, second seed found the existing admin |
+| Export a filtered CSV as a member | Include only authorized rows and neutralize spreadsheet formulas | Only the member's GitHub records appeared; a formula-like title was prefixed safely |
+| Ask the workplace assistant as a member and an outsider | Use only the selected team's authorized records | Member received their overdue issue; outsider received no items |
+| Assign Slack and Teams channels to a team | Give members only their mapped messages and managers all assigned-channel messages | Both provider role paths returned 1 member row, 2 manager rows and 0 outsider rows |
+| Read audit history as a manager | Restrict administrative history to platform admins | Admin received audit records; manager received HTTP 403 |
+| Send a signed and an invalid GitHub webhook | Queue one incremental refresh only after signature validation | Valid signature returned 202; invalid signature returned HTTP 401 |
 
 ## Failure cases and limitations
 

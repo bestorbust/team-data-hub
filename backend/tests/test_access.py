@@ -1,4 +1,7 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
+import json
 
 import pytest
 from sqlalchemy import select
@@ -618,3 +621,137 @@ def test_jira_types_are_preserved_and_filtered_after_authorisation(client, insig
     login(client, "outsider")
     assert client.get("/api/workspace/facets?provider=jira").json()["issue_types"] == []
     assert client.get("/api/workspace/records?issue_type=Bug").json()["total"] == 0
+
+
+def test_filtered_csv_export_obeys_member_identity_and_tenant_scope(client, demo_access):
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        db.add(ProviderRecord(
+            integration_id=demo_access["integrations"][0], kind="github_commit",
+            resource_key="repo:1", external_id="formula", title=' =HYPERLINK("https://invalid.example")',
+            actor="member-dev", details={},
+        ))
+        db.commit()
+    finally:
+        generator.close()
+    login(client, "member")
+    response = client.get("/api/workspace/records/export.csv", params={"provider": "github"})
+    assert response.status_code == 200
+    assert "Org0-member-dev" in response.text
+    assert "Org0-another-dev" not in response.text
+    assert "Org1-member-dev" not in response.text
+    assert "' =HYPERLINK" in response.text
+    assert response.headers["content-disposition"] == "attachment; filename=datahub-activity.csv"
+
+
+def test_assistant_answers_from_authorised_team_records(client, insight_team):
+    login(client, "member")
+    response = client.post("/api/workspace/assistant", json={
+        "team_id": insight_team, "question": "What is overdue?"
+    })
+    assert response.status_code == 200
+    assert response.json()["items"][0]["key"] == "BACK1-1"
+    assert "manager only" not in response.text
+    login(client, "outsider")
+    response = client.post("/api/workspace/assistant", json={
+        "team_id": insight_team, "question": "What is overdue?"
+    })
+    assert response.json()["items"] == []
+
+
+@pytest.mark.parametrize(("provider", "kind", "actor", "identity"), [
+    ("slack", "slack_message", "U123", "U123"),
+    ("teams", "teams_message", "ABC-123", "abc-123"),
+])
+def test_collaboration_member_and_manager_views_are_scoped(client, demo_access, provider, kind, actor, identity):
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        org, team = demo_access["orgs"][0], demo_access["teams"][0]
+        source = Integration(
+            organisation_id=org, provider=provider, external_key="collab-" + provider,
+            configuration={"account": "workspace"}, created_by=demo_access["admin"], status="synced",
+        )
+        db.add(source)
+        db.flush()
+        resource = "channel:1"
+        db.add(TeamResourceAccess(organisation_id=org, team_id=team,
+                                  integration_id=source.id, resource_key=resource))
+        db.add(ExternalIdentity(organisation_id=org, integration_id=source.id,
+                                user_id=demo_access["member"], external_actor=identity))
+        for item_actor in (actor, "OTHER"):
+            db.add(ProviderRecord(
+                integration_id=source.id, kind=kind, resource_key=resource,
+                external_id=item_actor, title="Message by " + item_actor,
+                actor=item_actor, details={"author_name": item_actor},
+            ))
+        db.commit()
+    finally:
+        generator.close()
+
+    login(client, "member")
+    member = client.get("/api/workspace/records", params={"provider": provider}).json()
+    assert member["total"] == 1
+    assert member["items"][0]["actor"] == actor
+    login(client, "manager")
+    manager = client.get("/api/workspace/records", params={"provider": provider}).json()
+    assert manager["total"] == 2
+    login(client, "outsider")
+    outsider = client.get("/api/workspace/records", params={"provider": provider}).json()
+    assert outsider["total"] == 0
+
+
+def test_audit_history_is_admin_only_and_webhook_queues_incremental_sync(client, demo_access, monkeypatch):
+    assert client.get("/api/admin/audit").status_code == 200
+    login(client, "manager")
+    assert client.get("/api/admin/audit").status_code == 403
+
+    integration_id = demo_access["integrations"][0]
+    secret = "test-webhook-secret"
+    from cryptography.fernet import Fernet
+    from app.integrations.credentials import encrypt_token
+    monkeypatch.setenv("INTEGRATION_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        item = db.get(Integration, integration_id)
+        item.webhook_secret_hash = hashlib.sha256(secret.encode()).hexdigest()
+        item.webhook_secret_encrypted = encrypt_token(secret)
+        db.commit()
+    finally:
+        generator.close()
+    body = json.dumps({"action": "push"}).encode()
+    signature = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    rejected = client.post(f"/api/webhooks/github/{integration_id}", headers={
+        "X-Hub-Signature-256": "sha256=invalid"
+    }, content=body)
+    assert rejected.status_code == 401
+    response = client.post(f"/api/webhooks/github/{integration_id}", headers={
+        "X-Hub-Signature-256": signature
+    }, content=body)
+    assert response.status_code == 202
+    job = response.json()
+    assert job["status"] == "queued"
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        from app.models import SyncRun
+        assert db.get(SyncRun, job["job_id"]).mode == "incremental"
+    finally:
+        generator.close()
+
+
+def test_same_provider_site_does_not_combine_organisation_permissions(client, demo_access):
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        first, second = [db.get(Integration, i) for i in demo_access["integrations"]]
+        second.external_key = first.external_key
+        second.configuration = first.configuration
+        db.commit()
+    finally:
+        generator.close()
+    login(client, "manager")
+    assert titles(client) == {"Org0-member-dev", "Org0-another-dev"}
+    assert titles(client, integration_id=demo_access["integrations"][1]) == set()

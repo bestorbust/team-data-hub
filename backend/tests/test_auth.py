@@ -251,3 +251,25 @@ def test_invalid_provider(client):
 
     assert response.status_code == 422
     assert "test-secret-token" not in response.text
+
+
+def test_provider_site_has_independent_connections_per_organisation(client, monkeypatch):
+    monkeypatch.setenv("INTEGRATION_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.setattr(integrations, "get_provider", lambda *args: type(
+        "Provider", (), {"probe": lambda self: {"message": "Verified"}}
+    )())
+    client.post("/api/auth/google", json={"credential": "admin"})
+    orgs = [client.post("/api/admin/organisations", json={"name": n}).json()["id"]
+            for n in ["First", "Second"]]
+    payload = {"provider": "github", "account": "shared-demo", "token": "test-token"}
+    sources = [client.post("/api/admin/integrations", json={
+        **payload, "organisation_id": org
+    }).json() for org in orgs]
+    assert sources[0]["id"] != sources[1]["id"]
+    again = client.post("/api/admin/integrations", json={
+        **payload, "organisation_id": orgs[0]
+    }).json()
+    assert again["id"] == sources[0]["id"]
+    assert client.delete("/api/admin/integrations/" + str(sources[0]["id"])).status_code == 200
+    remaining = client.get("/api/admin/integrations").json()
+    assert next(s for s in remaining if s["id"] == sources[1]["id"])["is_active"]

@@ -5,7 +5,7 @@ A multi-tenant workplace data integration platform.
 ## Overview
 
 DataHub collects, processes and presents authorised
-information from Jira, GitHub and Google Calendar.
+information from Jira, GitHub, Google Calendar, Slack and Microsoft Teams.
 
 ## How it works
 
@@ -20,15 +20,21 @@ flowchart LR
 
 Admins invite users, connect providers, assign resources and map external identities.
 Managers see all activity for resources assigned to their teams. Members see their
-own GitHub contributions, assigned Jira issues and Calendar events they organise
-or attend. A member needs both a team resource assignment and a matching identity
+own GitHub contributions, assigned Jira issues, Calendar events they organise
+or attend, and mapped Slack or Teams messages. A member needs both a team resource assignment and a matching identity
 for the integration. The API applies these rules before building filters and totals.
+
+A provider site can be connected independently to more than one organisation.
+Each connection has separate credentials, snapshots, identity mappings and team
+resource assignments. Reusing a Jira site does not reuse another organisation's
+permissions. Only an administrator can create those connections.
 
 PostgreSQL enforces relationships between organisations, teams, users and provider
 connections. Composite foreign keys prevent cross-organisation assignments.
-The worker stores raw payloads and processed records separately. Each successful
-stage replaces the previous snapshot for that integration. A failed refresh keeps
-the previous processed view available. Historical snapshots are not retained.
+The worker stores raw payloads and processed records separately. Routine syncs use
+provider update cursors where available, merge changed records, and reconcile a
+full snapshot at least every 24 hours. Failed refreshes keep the previous processed
+view available. Historical snapshots are not retained.
 
 The [workspace queries](backend/app/api/workspace.py) join records to integrations
 and organisations, then group visible records by activity type. Existing indexes cover
@@ -56,6 +62,17 @@ stored snapshot without a paid AI service.
   A missing provider can indicate no assigned resource, no matching identity or
   an empty snapshot. Admins can check **Access** for observed provider IDs and
   mappings that have no matching activity.
+
+The **Unified agenda** combines visible upcoming calendar events and Jira issue
+deadlines. The **Workplace assistant** answers common questions and searches
+authorized activity using deterministic rules; it does not send workplace text
+to an external AI service. Use **Export filtered CSV** for authorized records and
+**Admin → Audit history** to review administrative edits.
+
+GitHub and Jira webhook signatures are verified with a per-integration secret.
+Callbacks queue a provider refresh and discard the callback body. See
+[operations](docs/operations.md)
+for Slack and Microsoft Teams setup requirements.
 
 ## Local development
 
@@ -103,13 +120,21 @@ The worker checks for due integrations every minute with a default interval of
 The [verification report](docs/evaluation.md) lists test cases, observed results
 and outstanding work.
 The [user linking guide](docs/user-linking.md) explains invitations, personal
-views and the editing controls in Administration and Access.
+views and the editing controls in Administration and Access. The [database
+diagram](docs/database-diagram.md), [technology decision log](docs/technology-decisions.md),
+and [five-minute demo script](docs/demo-script.md) cover review materials. See
+[security limitations](docs/security-limitations.md) and the
+[Part C reflection draft](docs/ai-usage-reflection-draft.md) before submission.
 
 Run `python -m pytest -q` in the activated backend environment. Tests use
 in-memory SQLite and simulated Google sign-in by default. To exercise PostgreSQL,
 point `DATAHUB_TEST_DATABASE_URL` at a separate, empty, migrated local database
 named `datahub_test` using the `postgresql+psycopg` driver. Run `npm run lint`
-and `npm run build` from `frontend`.
+and `npm run build` from `frontend`. For a local read-only concurrency trial,
+use `backend/scripts/load_test.py` with 150 VUs. Set
+`DATAHUB_TEST_SESSION_COOKIES` to semicolon-separated test-user session tokens
+in the current shell. The script targets localhost only and reports latency
+and HTTP errors. It has not been run for this change.
 
 GitHub Actions runs tests, dependency audits, lint and the frontend build on
 pushes and pull requests. The Dockerfile packages the frontend and API together.

@@ -37,12 +37,27 @@ const LABELS: Record<string, string> = {
   github_pr: 'Pull request',
   jira_issue: 'Jira issue',
   calendar_event: 'Calendar event',
+  slack_message: 'Slack message',
+  teams_message: 'Teams message',
 
 }
 
 function activityLabel(item: WorkspaceRecord) {
   return item.kind === 'jira_issue' && typeof item.details.issue_type === 'string'
     ? item.details.issue_type : LABELS[item.kind] || item.kind
+}
+
+function activityReference(item: WorkspaceRecord) {
+  if (item.kind === 'jira_issue' && typeof item.details.key === 'string') return item.details.key
+  if (item.kind === 'github_pr' && typeof item.details.number === 'number') return '#' + item.details.number
+  return ''
+}
+
+function actorLabel(item: WorkspaceRecord) {
+  if (item.provider === 'calendar' && item.actor?.endsWith('@group.calendar.google.com')) {
+    return item.resource_name + ' organiser'
+  }
+  return item.actor || 'Unassigned / unavailable'
 }
 
 
@@ -609,6 +624,14 @@ export default function Workspace({
 
             ]
 
+        : provider === 'slack'
+
+          ? [['Messages', data?.counts.slack_message ?? 0], ['Matching records', data?.total]]
+
+          : provider === 'teams'
+
+            ? [['Messages', data?.counts.teams_message ?? 0], ['Matching records', data?.total]]
+
           : [
 
               ['Matching records', data?.total],
@@ -630,6 +653,10 @@ export default function Workspace({
                 data?.counts.calendar_event ?? 0
               ],
 
+              ['Slack messages', data?.counts.slack_message ?? 0],
+
+              ['Teams messages', data?.counts.teams_message ?? 0],
+
             ]
 
 
@@ -646,6 +673,32 @@ export default function Workspace({
     )
 
   )
+
+  function exportCsv() {
+    const params = new URLSearchParams()
+    const values: Record<string, string | undefined> = {
+      provider: provider || undefined,
+      organisation_id: organisation || undefined,
+      team_id: team || undefined,
+      integration_id: integrationId ? String(integrationId) : undefined,
+      resource_key: resourceKey,
+      kind: kind || undefined,
+      branch: branch || undefined,
+      board: board || undefined,
+      status: status || undefined,
+      priority: priority || undefined,
+      assignee: assignee || undefined,
+      issue_type: issueType || undefined,
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+      upcoming: upcoming ? 'true' : undefined,
+      search: search || undefined,
+    }
+    Object.entries(values).forEach(([key, value]) => {
+      if (value) params.set(key, value)
+    })
+    window.location.assign('/api/workspace/records/export.csv?' + params.toString())
+  }
 
 
   return (
@@ -833,6 +886,8 @@ export default function Workspace({
           <option value="calendar">
             Google Calendar
           </option>
+          <option value="slack">Slack</option>
+          <option value="teams">Microsoft Teams</option>
 
         </select>
 
@@ -1289,6 +1344,10 @@ export default function Workspace({
 
         </button>
 
+        <button onClick={exportCsv} disabled={loading || invalidDateRange}>
+          Export filtered CSV
+        </button>
+
       </div>
 
 
@@ -1556,7 +1615,7 @@ export default function Workspace({
                 <td>
 
                   <strong>
-
+                    {activityReference(item) && activityReference(item) + ' · '}
                     {item.title}
 
                   </strong>
@@ -1579,7 +1638,7 @@ export default function Workspace({
 
                 <td>
 
-                  {item.actor || 'Unassigned / unavailable'}
+                  {actorLabel(item)}
 
                 </td>
 
@@ -1590,7 +1649,10 @@ export default function Workspace({
 
                     ? new Date(
                         item.occurred_at
-                      ).toLocaleString()
+                      ).toLocaleString(undefined, {
+                        year: 'numeric', month: 'short', day: 'numeric',
+                        hour: 'numeric', minute: '2-digit',
+                      })
 
                     : '—'}
 
@@ -1652,7 +1714,7 @@ export default function Workspace({
 
           <p>
 
-            Actor: {selected.actor || '—'}
+            Actor: {actorLabel(selected)}
 
           </p>
 

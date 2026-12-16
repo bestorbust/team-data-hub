@@ -16,6 +16,7 @@ from app.models import (
     OrganisationMembership,
     TeamMembership
 )
+from app.services.audit import record_audit, list_audit
 
 
 router = APIRouter(
@@ -73,21 +74,25 @@ def renamed(db, model, item_id, name):
 
 
 @router.patch("/organisations/{item_id}")
-def edit_organisation(item_id: int, payload: NameRequest, db: Session = Depends(get_db)):
+def edit_organisation(item_id: int, payload: NameRequest, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    record_audit(db, admin, "update", "organisation", item_id, details={"name": payload.name})
     renamed(db, Organisation, item_id, payload.name)
     commit_edit(db)
     return {"message": "Organisation updated"}
 
 
 @router.patch("/teams/{item_id}")
-def edit_team(item_id: int, payload: NameRequest, db: Session = Depends(get_db)):
+def edit_team(item_id: int, payload: NameRequest, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    team = db.get(Team, item_id)
+    record_audit(db, admin, "update", "team", item_id, team.organisation_id if team else None, {"name": payload.name})
     renamed(db, Team, item_id, payload.name)
     commit_edit(db)
     return {"message": "Team updated"}
 
 
 @router.patch("/users/{item_id}")
-def edit_user(item_id: int, payload: UserEdit, db: Session = Depends(get_db)):
+def edit_user(item_id: int, payload: UserEdit, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    record_audit(db, admin, "update", "user", item_id, details={"name": payload.name, "email": str(payload.email).lower()})
     user = renamed(db, User, item_id, payload.name)
     email = str(payload.email).lower()
     if user.email != email:
@@ -99,20 +104,22 @@ def edit_user(item_id: int, payload: UserEdit, db: Session = Depends(get_db)):
 
 
 @router.patch("/memberships/{user_id}/{team_id}")
-def edit_membership(user_id: int, team_id: int, payload: RoleEdit, db: Session = Depends(get_db)):
+def edit_membership(user_id: int, team_id: int, payload: RoleEdit, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     membership = db.get(TeamMembership, (user_id, team_id))
     if not membership:
         raise HTTPException(404, "Membership not found")
     membership.role_id = payload.role
+    record_audit(db, admin, "update_role", "team_membership", f"{user_id}:{team_id}", membership.organisation_id, {"role": payload.role})
     commit_edit(db)
     return {"message": "Role updated"}
 
 
 @router.delete("/memberships/{user_id}/{team_id}")
-def remove_membership(user_id: int, team_id: int, db: Session = Depends(get_db)):
+def remove_membership(user_id: int, team_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     membership = db.get(TeamMembership, (user_id, team_id))
     if not membership:
         raise HTTPException(404, "Membership not found")
+    record_audit(db, admin, "remove", "team_membership", f"{user_id}:{team_id}", membership.organisation_id)
     db.delete(membership)
     commit_edit(db)
     return {"message": "Team membership removed"}
@@ -133,6 +140,7 @@ def list_organisations(db: Session = Depends(get_db)):
 @router.post("/organisations", status_code=201)
 def create_organisation(
     payload: NameRequest,
+    admin: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
 
@@ -144,6 +152,8 @@ def create_organisation(
     organisation = Organisation(name=name)
 
     db.add(organisation)
+    db.flush()
+    record_audit(db, admin, "create", "organisation", organisation.id, details={"name": name})
     db.commit()
     db.refresh(organisation)
 
@@ -172,6 +182,7 @@ def list_teams(db: Session = Depends(get_db)):
 @router.post("/teams", status_code=201)
 def create_team(
     payload: TeamRequest,
+    admin: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
 
@@ -199,6 +210,8 @@ def create_team(
     )
 
     db.add(team)
+    db.flush()
+    record_audit(db, admin, "create", "team", team.id, team.organisation_id, {"name": name})
     db.commit()
     db.refresh(team)
 
@@ -208,6 +221,7 @@ def create_team(
 @router.post("/invite")
 def invite_user(
     payload: InviteRequest,
+    admin: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
 
@@ -267,6 +281,7 @@ def invite_user(
             )
         )
 
+    record_audit(db, admin, "invite_or_update_membership", "team_membership", f"{user.id}:{team.id}", team.organisation_id, {"role": payload.role})
     db.commit()
 
     return {
@@ -332,6 +347,7 @@ def list_memberships(
 def update_account_status(
     user_id: int,
     payload: AccountStatusRequest,
+    admin: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
 
@@ -349,6 +365,22 @@ def update_account_status(
     if not user.is_active:
         db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
 
+    record_audit(db, admin, "update_status", "user", user_id, details={"is_active": payload.is_active})
     db.commit()
 
     return {"message": "Account status updated"}
+
+
+@router.get("/audit")
+def audit_history(limit: int = Query(100, ge=1, le=500), before_id: int | None = Query(None, ge=1), db: Session = Depends(get_db)):
+    rows = list_audit(db, limit, before_id)
+    return [{
+        "id": row.id,
+        "actor_user_id": row.actor_user_id,
+        "organisation_id": row.organisation_id,
+        "action": row.action,
+        "entity_type": row.entity_type,
+        "entity_id": row.entity_id,
+        "details": row.details,
+        "created_at": row.created_at,
+    } for row in rows]

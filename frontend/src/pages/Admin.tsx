@@ -28,6 +28,7 @@ export type AdminSection =
   | 'integrations'
   | 'sync'
   | 'access'
+  | 'audit'
 
 const pageSize = 50
 
@@ -128,6 +129,7 @@ export default function Admin({
     )
   }
 
+  if (section === 'audit') return <AuditLogView />
   
   if (section === 'integrations') {
     return <Integrations organisations={orgs} />
@@ -335,4 +337,31 @@ export default function Admin({
       </section>
     </div>
   )
+}
+
+function AuditLogView() {
+  const [rows, setRows] = useState<Array<{
+    id: number; actor_user_id: number | null; organisation_id: number | null
+    action: string; entity_type: string; entity_id: string | null
+    details: Record<string, unknown>; created_at: string
+  }>>([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api.get('/admin/audit', { params: { limit: 250 } })
+      .then(({ data }) => setRows(data))
+      .catch(() => setError('Unable to load audit history'))
+  }, [])
+  return <div className="admin-panel">
+    <h2>Administrative audit history</h2>
+    {error && <p className="error">{error}</p>}
+    {!error && rows.length === 0 && <p className="status-card">No administrative changes recorded yet.</p>}
+    {rows.map(row => <article className="user-row" key={row.id}>
+      <div>
+        <strong>{row.action.replaceAll('_', ' ')} · {row.entity_type}</strong>
+        <p>{row.entity_id || 'New record'} · Admin user {row.actor_user_id ?? 'removed'}</p>
+        <small>{new Date(row.created_at).toLocaleString()}</small>
+        <pre>{JSON.stringify(row.details, null, 2)}</pre>
+      </div>
+    </article>)}
+  </div>
 }

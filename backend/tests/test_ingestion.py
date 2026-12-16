@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from app.integrations.collector import (
-    collect_calendar, collect_jira, github_pages, jira_board_issues
+    collect_calendar, collect_jira, collect_slack, collect_teams, github_pages, jira_board_issues
 )
 from app.integrations.processor import process_records
 import httpx
@@ -71,6 +71,53 @@ def test_jira_processing():
 
     assert result["title"] == "Fix login"
     assert result["status"] == "In Progress"
+
+
+def test_slack_sync_collects_channel_resources_and_member_messages():
+    class Slack:
+        config = {"account": "T123"}
+        def headers(self): return {}
+        def get(self, url, headers, params=None):
+            if url.endswith("users.list"):
+                return {"ok": True, "members": [{"id": "U123", "real_name": "Example Member"}]}
+            if url.endswith("conversations.list"):
+                return {"ok": True, "channels": [{"id": "C123", "name": "backend", "is_private": False}]}
+            return {"ok": True, "messages": [{"ts": "1770000000.000001", "user": "U123", "text": "Fix BACK1-5"}]}
+
+    collected = list(collect_slack(Slack()))
+    channel, message = collected
+    assert channel["kind"] == "slack_channel"
+    assert message["kind"] == "slack_message"
+    normal = process_records([
+        SimpleNamespace(integration_id=1, kind=message["kind"], resource_key=message["resource_key"],
+                        external_id=message["external_id"], payload=message["payload"])
+    ], SimpleNamespace(configuration={"account": "T123"}))[0]
+    assert normal["actor"] == "U123"
+    assert normal["details"]["author_name"] == "Example Member"
+    assert "BACK1-5" in normal["title"]
+
+
+def test_teams_sync_collects_team_channel_and_messages():
+    class Teams:
+        def headers(self): return {}
+        def get(self, url, headers, params=None):
+            if url.endswith("/teams"):
+                return {"value": [{"id": "team-1", "displayName": "Backend"}]}
+            if url.endswith("/channels"):
+                return {"value": [{"id": "channel-1", "displayName": "General"}]}
+            return {"value": [{"id": "message-1", "from": {"user": {"id": "user-1", "displayName": "Member"}},
+                                "body": {"content": "Fix BACK1-5"}, "createdDateTime": "2026-12-16T10:00:00Z"}]}
+
+    collected = list(collect_teams(Teams()))
+    assert [row["kind"] for row in collected] == ["teams_team", "teams_channel", "teams_message"]
+    message = collected[-1]
+    normal = process_records([
+        SimpleNamespace(integration_id=1, kind=message["kind"], resource_key=message["resource_key"],
+                        external_id=message["external_id"], payload=message["payload"])
+    ], SimpleNamespace(configuration={"account": "tenant"}))[0]
+    assert normal["actor"] == "user-1"
+    assert normal["details"]["author_name"] == "Member"
+    assert normal["title"] == "Fix BACK1-5"
 
 
 def test_jira_site_snapshot_with_shared_board():

@@ -1,4 +1,4 @@
-export type Provider = 'github' | 'jira' | 'calendar'
+export type Provider = 'github' | 'jira' | 'calendar' | 'slack' | 'teams'
 
 export interface Integration {
   id: number
@@ -8,6 +8,7 @@ export interface Integration {
     account: string
     email?: string
     cloud_id?: string
+    client_id?: string
   }
   status: string
   is_active: boolean
@@ -20,5 +21,6 @@ export interface IntegrationRequest {
   account: string
   email?: string
   cloud_id?: string
+  client_id?: string
   token?: string
 }

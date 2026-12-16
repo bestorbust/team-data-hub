@@ -51,7 +51,8 @@ def claim_jobs(limit=4):
             claimed.append((
                 job.id,
                 integration.id,
-                integration.provider
+                integration.provider,
+                job.mode
             ))
 
         return claimed
@@ -80,7 +81,7 @@ def finish_job(job_id, result):
 
 def execute_job(task):
 
-    job_id, integration_id, provider = task
+    job_id, integration_id, provider, mode = task
 
     print(
         f"Starting job {job_id} | {provider}",
@@ -109,7 +110,8 @@ def execute_job(task):
                 result = run_one(
                     integration_id,
                     provider,
-                    lock_held=True
+                    lock_held=True,
+                    mode=mode
                 )
 
             finish_job(job_id, result)

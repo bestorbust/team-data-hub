@@ -69,7 +69,7 @@ export default function App() {
   }
 
   const isWorkspace = page === 'overview' || page === 'github'
-    || page === 'jira' || page === 'calendar'
+    || page === 'jira' || page === 'calendar' || page === 'slack' || page === 'teams'
 
   return (
     <div className="app-layout">
@@ -108,6 +108,12 @@ export default function App() {
           >
             Calendar
           </button>
+          <button className={page === 'slack' ? 'nav-active' : ''} onClick={() => setPage('slack')}>
+            Slack
+          </button>
+          <button className={page === 'teams' ? 'nav-active' : ''} onClick={() => setPage('teams')}>
+            Microsoft Teams
+          </button>
 
           {profile.platform_role === 'admin' && (
             <>
@@ -135,6 +141,12 @@ export default function App() {
                 onClick={() => setPage('access')}
               >
                 Access
+              </button>
+              <button
+                className={page === 'audit' ? 'nav-active' : ''}
+                onClick={() => setPage('audit')}
+              >
+                Audit history
               </button>
             </>
           )}

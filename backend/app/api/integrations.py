@@ -1,4 +1,6 @@
 import re
+import hashlib
+import secrets
 from typing import Literal
 from uuid import UUID
 
@@ -10,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import User, Organisation, Integration
+from app.services.audit import record_audit
 from app.auth.security import require_admin, require_app_request
 from app.integrations.registry import get_provider
 from app.integrations.base import ProviderError
@@ -30,13 +33,15 @@ class IntegrationRequest(BaseModel):
 
     organisation_id: int
 
-    provider: Literal["github", "jira", "calendar"]
+    provider: Literal["github", "jira", "calendar", "slack", "teams"]
 
     account: str = Field(min_length=1, max_length=255)
 
     email: EmailStr | None = None
 
     cloud_id: UUID | None = None
+
+    client_id: UUID | None = None
 
     token: SecretStr | None = None
 
@@ -102,6 +107,21 @@ def prepare_configuration(payload):
 
         return cloud_id, config, token
 
+    if payload.provider == "slack":
+        if not re.fullmatch(r"[A-Z0-9]{2,30}", account) or not token:
+            raise HTTPException(422, "Slack workspace ID and bot token required")
+        return account, {"account": account}, token
+
+    if payload.provider == "teams":
+        if not token or not payload.client_id:
+            raise HTTPException(422, "Microsoft tenant ID, client ID and secret required")
+        try:
+            tenant_id = str(UUID(account))
+        except ValueError:
+            raise HTTPException(422, "Invalid Microsoft tenant ID")
+        config = {"account": tenant_id, "tenant_id": tenant_id, "client_id": str(payload.client_id)}
+        return tenant_id, config, token
+
     # Only explicitly shared secondary calendars.
     if not re.fullmatch(
         r"[a-zA-Z0-9_.%+\-]+@group\.calendar\.google\.com",
@@ -140,15 +160,11 @@ def connect_integration(
 
     item = db.scalar(
         select(Integration).where(
+            Integration.organisation_id == payload.organisation_id,
             Integration.provider == payload.provider,
             Integration.external_key == external_key
         )
     )
-
-    if item and item.organisation_id != payload.organisation_id:
-        raise HTTPException(
-            409, "Resource already connected to another organisation"
-        )
 
     try:
         provider = get_provider(
@@ -185,6 +201,8 @@ def connect_integration(
     item.encrypted_token = encrypted
     item.is_active = True
     item.status = "connected"
+    db.flush()
+    record_audit(db, admin, "connect_or_update", "integration", item.id, item.organisation_id, {"provider": item.provider, "account": item.configuration.get("account")})
 
     try:
         db.commit()
@@ -203,6 +221,7 @@ def connect_integration(
 @router.post("/{integration_id}/test")
 def test_connection(
     integration_id: int,
+    admin: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
 
@@ -228,6 +247,7 @@ def test_connection(
     except ProviderError as exc:
 
         item.status = "failed"
+        record_audit(db, admin, "test_failed", "integration", item.id, item.organisation_id, {"provider": item.provider})
         db.commit()
 
         raise HTTPException(400, str(exc))
@@ -238,6 +258,7 @@ def test_connection(
         )
 
     item.status = "connected"
+    record_audit(db, admin, "test_succeeded", "integration", item.id, item.organisation_id, {"provider": item.provider})
     db.commit()
 
     return result
@@ -246,6 +267,7 @@ def test_connection(
 @router.delete("/{integration_id}")
 def disconnect_integration(
     integration_id: int,
+    admin: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
 
@@ -257,7 +279,24 @@ def disconnect_integration(
     item.is_active = False
     item.encrypted_token = None
     item.status = "disconnected"
+    record_audit(db, admin, "disconnect", "integration", item.id, item.organisation_id, {"provider": item.provider})
 
     db.commit()
 
     return {"message": "Provider disconnected"}
+
+
+@router.post("/{integration_id}/webhook-secret")
+def rotate_webhook_secret(integration_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    item = db.get(Integration, integration_id)
+    if not item or not item.is_active:
+        raise HTTPException(404, "Active integration not found")
+    secret = secrets.token_urlsafe(36)
+    item.webhook_secret_hash = hashlib.sha256(secret.encode()).hexdigest()
+    try:
+        item.webhook_secret_encrypted = encrypt_token(secret)
+    except (RuntimeError, ValueError):
+        raise HTTPException(503, "Credential encryption unavailable")
+    record_audit(db, admin, "rotate_webhook_secret", "integration", item.id, item.organisation_id, {"provider": item.provider})
+    db.commit()
+    return {"secret": secret, "endpoint": f"/api/webhooks/{item.provider}/{item.id}", "provider": item.provider}

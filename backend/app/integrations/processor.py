@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+import html
+import re
 
 
 def parse_date(value):
@@ -174,6 +176,34 @@ def normalise(raw, integration):
                     for a in p.get("attendees", [])
                 ]
             }
+        )
+
+    elif raw.kind == "slack_channel":
+        result.update(title=p.get("name") or raw.external_id, details={"is_private": p.get("is_private", False)})
+
+    elif raw.kind == "slack_message":
+        text = p.get("text") or ""
+        result.update(
+            title=text[:5000] or "Slack message",
+            actor=p.get("user"),
+            external_url=f"https://app.slack.com/client/{integration.configuration['account']}/{p.get('channel')}/p{str(p.get('ts', '')).replace('.', '')}",
+            occurred_at=datetime.fromtimestamp(float(p["ts"]), tz=timezone.utc) if p.get("ts") else None,
+            details={"author_name": p.get("author_name"), "channel_name": p.get("channel_name"), "thread_ts": p.get("thread_ts")},
+        )
+
+    elif raw.kind in {"teams_team", "teams_channel"}:
+        result.update(title=p.get("displayName") or p.get("name") or raw.external_id, details={"description": p.get("description")})
+
+    elif raw.kind == "teams_message":
+        sender = ((p.get("from") or {}).get("user") or {})
+        body = ((p.get("body") or {}).get("content") or "")
+        text = html.unescape(re.sub(r"<[^>]+>", " ", body))
+        result.update(
+            title=(p.get("subject") or text).strip()[:5000] or "Teams message",
+            actor=sender.get("id"),
+            external_url=p.get("webUrl"),
+            occurred_at=parse_date(p.get("createdDateTime")),
+            details={"author_name": sender.get("displayName"), "channel_id": raw.resource_key.rsplit(":", 1)[-1], "importance": p.get("importance")},
         )
 
     else:
