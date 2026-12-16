@@ -1,0 +1,258 @@
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.auth.security import require_admin, require_app_request
+
+from app.models import (
+    Team,
+    Integration,
+    ProviderRecord,
+    OrganisationMembership,
+    TeamResourceAccess,
+    ExternalIdentity
+)
+
+
+router = APIRouter(
+    prefix="/api/admin/access",
+    tags=["Access Management"],
+    dependencies=[
+        Depends(require_admin),
+        Depends(require_app_request)
+    ]
+)
+
+RESOURCE_KINDS = (
+    "github_repo",
+    "jira_project",
+    "calendar_resource"
+)
+
+
+class ResourceRequest(BaseModel):
+    team_id: int
+    record_id: int
+
+
+class IdentityRequest(BaseModel):
+    integration_id: int
+    user_id: int
+    external_actor: str = Field(min_length=1, max_length=255)
+
+
+def save(db):
+
+    try:
+        db.commit()
+
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Mapping already exists or conflicts")
+
+
+@router.get("")
+def access_configuration(db: Session = Depends(get_db)):
+
+    resources = db.execute(
+        select(ProviderRecord, Integration)
+        .join(
+            Integration,
+            Integration.id == ProviderRecord.integration_id
+        )
+        .where(
+            ProviderRecord.kind.in_(RESOURCE_KINDS),
+            Integration.is_active.is_(True)
+        )
+        .order_by(ProviderRecord.title)
+    ).all()
+
+    integrations = db.scalars(
+        select(Integration)
+        .where(Integration.is_active.is_(True))
+    ).all()
+
+    mappings = db.scalars(
+        select(TeamResourceAccess)
+    ).all()
+
+    identities = db.scalars(
+        select(ExternalIdentity)
+    ).all()
+
+    actors = db.execute(
+        select(
+            ProviderRecord.integration_id,
+            ProviderRecord.actor
+        )
+        .where(ProviderRecord.actor.is_not(None))
+        .distinct()
+    ).all()
+
+    return {
+        "resources": [
+            {
+                "id": record.id,
+                "integration_id": integration.id,
+                "organisation_id": integration.organisation_id,
+                "provider": integration.provider,
+                "resource_key": record.resource_key,
+                "title": record.title
+            }
+            for record, integration in resources
+        ],
+        "integrations": [
+            {
+                "id": item.id,
+                "organisation_id": item.organisation_id,
+                "provider": item.provider,
+                "account": item.configuration["account"]
+            }
+            for item in integrations
+        ],
+        "mappings": [
+            {
+                "id": item.id,
+                "team_id": item.team_id,
+                "integration_id": item.integration_id,
+                "resource_key": item.resource_key
+            }
+            for item in mappings
+        ],
+        "identities": [
+            {
+                "id": item.id,
+                "user_id": item.user_id,
+                "integration_id": item.integration_id,
+                "external_actor": item.external_actor
+            }
+            for item in identities
+        ],
+        "actors": [
+            {
+                "integration_id": integration_id,
+                "external_actor": actor
+            }
+            for integration_id, actor in actors
+        ]
+    }
+
+
+@router.post("/resources", status_code=201)
+def assign_resource(
+    payload: ResourceRequest,
+    db: Session = Depends(get_db)
+):
+
+    team = db.get(Team, payload.team_id)
+    record = db.get(ProviderRecord, payload.record_id)
+
+    if not team or not record:
+        raise HTTPException(404, "Team or resource not found")
+
+    integration = db.get(Integration, record.integration_id)
+
+    if (
+        not integration
+        or not integration.is_active
+        or record.kind not in RESOURCE_KINDS
+    ):
+        raise HTTPException(400, "Invalid resource")
+
+    if team.organisation_id != integration.organisation_id:
+        raise HTTPException(403, "Cross-organisation mapping denied")
+
+    db.add(
+        TeamResourceAccess(
+            organisation_id=team.organisation_id,
+            team_id=team.id,
+            integration_id=integration.id,
+            resource_key=record.resource_key
+        )
+    )
+
+    save(db)
+
+    return {"message": "Resource assigned"}
+
+
+@router.post("/identities", status_code=201)
+def assign_identity(
+    payload: IdentityRequest,
+    db: Session = Depends(get_db)
+):
+
+    integration = db.get(
+        Integration, payload.integration_id
+    )
+
+    if not integration or not integration.is_active:
+        raise HTTPException(404, "Active integration not found")
+
+    membership = db.get(
+        OrganisationMembership,
+        (payload.user_id, integration.organisation_id)
+    )
+
+    if not membership:
+        raise HTTPException(
+            403, "User belongs to a different organisation"
+        )
+
+    actor = payload.external_actor.strip()
+
+    if not actor:
+        raise HTTPException(422, "Identity required")
+
+    if integration.provider in {"github", "calendar"}:
+        actor = actor.lower()
+
+    db.add(
+        ExternalIdentity(
+            organisation_id=integration.organisation_id,
+            integration_id=integration.id,
+            user_id=payload.user_id,
+            external_actor=actor
+        )
+    )
+
+    save(db)
+
+    return {"message": "Identity assigned"}
+
+
+@router.delete("/resources/{mapping_id}")
+def remove_resource(
+    mapping_id: int,
+    db: Session = Depends(get_db)
+):
+
+    mapping = db.get(TeamResourceAccess, mapping_id)
+
+    if not mapping:
+        raise HTTPException(404, "Mapping not found")
+
+    db.delete(mapping)
+    db.commit()
+
+    return {"message": "Resource access removed"}
+
+
+@router.delete("/identities/{mapping_id}")
+def remove_identity(
+    mapping_id: int,
+    db: Session = Depends(get_db)
+):
+
+    mapping = db.get(ExternalIdentity, mapping_id)
+
+    if not mapping:
+        raise HTTPException(404, "Identity not found")
+
+    db.delete(mapping)
+    db.commit()
+
+    return {"message": "Identity removed"}

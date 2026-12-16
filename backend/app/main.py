@@ -16,6 +16,9 @@ from fastapi.exception_handlers import (
 )
 from fastapi.responses import JSONResponse
 from app.api.sync import router as sync_router
+from app.api.access import router as access_router
+from app.api.workspace import router as workspace_router
+
 
 app = FastAPI(
     title="DataHub API",
@@ -56,6 +59,9 @@ app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(integrations_router)
 app.include_router(sync_router)
+app.include_router(access_router)
+app.include_router(workspace_router)
+
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(

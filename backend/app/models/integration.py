@@ -56,11 +56,20 @@ class Integration(Base):
 
     __table_args__ = (
         UniqueConstraint(
-            "provider", "external_key",
+            "provider",
+            "external_key",
             name="uq_provider_external_key"
         ),
+
+        UniqueConstraint(
+            "id",
+            "organisation_id",
+            name="uq_integration_org"
+        ),
+
         CheckConstraint(
             "provider IN ('jira', 'github', 'calendar')",
             name="ck_integration_provider"
         ),
     )
+    

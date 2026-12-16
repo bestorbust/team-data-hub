@@ -16,3 +16,8 @@ from app.models.provider_data import (
 )
 
 from app.models.sync_run import SyncRun
+
+from app.models.access import (
+    TeamResourceAccess,
+    ExternalIdentity
+)

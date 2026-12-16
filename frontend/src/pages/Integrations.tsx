@@ -19,9 +19,10 @@ import type { Organisation } from '../types/auth'
 
 interface Props {
   organisations: Organisation[]
+  mode?: 'connections' | 'sync'
 }
 
-export default function Integrations({ organisations }: Props) {
+export default function Integrations({ organisations, mode = "connections" }: Props) {
 
   const [provider, setProvider] = useState<Provider>('github')
   const [items, setItems] = useState<Integration[]>([])
@@ -50,6 +51,8 @@ export default function Integrations({ organisations }: Props) {
   void refresh()
 
   const timer = window.setInterval(refresh, 5000)
+
+  
 
   return () => {
 
@@ -122,6 +125,14 @@ export default function Integrations({ organisations }: Props) {
 
       return result
     })
+  }
+  if (mode === 'sync') {
+    return (
+      <>
+        {error && <p className="error">{error}</p>}
+        <SyncPanel integrations={items} />
+      </>
+    )
   }
 
   return (
@@ -275,7 +286,7 @@ export default function Integrations({ organisations }: Props) {
         </div>
       ))}
 
-      <SyncPanel integrations={items} />
+      {/* <SyncPanel integrations={items} /> */}
 
     </section>
   )

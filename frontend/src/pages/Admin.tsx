@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import Integrations from './Integrations'
-
+import AccessPanel from '../components/AccessPanel'
 
 import {
   getOrganisations,
@@ -21,8 +21,18 @@ import type {
   User,
   TeamAssignment,
 } from '../types/auth'
+export type AdminSection =
+  | 'users'
+  | 'integrations'
+  | 'sync'
+  | 'access'
 
-export default function Admin() {
+export default function Admin({
+  section = 'users',
+}: {
+  section?: AdminSection
+}) {
+// export default function Admin() {
   const [orgs, setOrgs] = useState<Organisation[]>([])
   const [teams, setTeams] = useState<Team[]>([])
   const [users, setUsers] = useState<User[]>([])
@@ -112,6 +122,30 @@ export default function Admin() {
     )
   }
 
+  
+  if (section === 'integrations') {
+    return <Integrations organisations={orgs} />
+  }
+
+  if (section === 'sync') {
+    return (
+      <Integrations
+        organisations={orgs}
+        mode="sync"
+      />
+    )
+  }
+
+  if (section === 'access') {
+    return (
+      <AccessPanel
+        teams={teams}
+        users={users}
+        assignments={assignments}
+        organisations={orgs}
+      />
+    )
+  }
   return (
     <div className="admin-panel">
       <h2>Administration</h2>
@@ -202,6 +236,15 @@ export default function Admin() {
             <div>
               <strong>{user.name}</strong>
               <p>{user.email}</p>
+              {assignments
+                .filter(a => a.user_id === user.id)
+                .map(a => (
+                  <p key={`${a.user_id}-${a.team_id}`}>
+                    {orgs.find(o => o.id === a.organisation_id)?.name}
+                    {' / '}{a.team}
+                    {' — '}{a.role}
+                  </p>
+                ))}
               <small>
                 {user.platform_role || 'Team user'} —
                 {user.is_active ? ' Active' : ' Disabled'}
@@ -229,11 +272,19 @@ export default function Admin() {
 
         {assignments.map(item => (
           <p key={`${item.user_id}-${item.team_id}`}>
-            {item.name} — {item.team} — {item.role}
+            {item.name} — {
+              orgs.find(o => o.id === item.organisation_id)?.name
+            } — {item.team} — {item.role}
           </p>
         ))}
       </section>
-      <Integrations organisations={orgs} />
+      {/* <Integrations organisations={orgs} /> */}
+
+      {/* <AccessPanel
+        teams={teams}
+        users={users}
+        assignments={assignments}
+      /> */}
     </div>
   )
 }
