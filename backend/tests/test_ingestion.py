@@ -2,7 +2,13 @@ from types import SimpleNamespace
 
 from app.integrations.collector import github_pages
 from app.integrations.processor import process_records
+import httpx
+import pytest
 
+from app.integrations.github import GitHubProvider
+from app.integrations.base import ProviderError
+
+import app.integrations.base as base
 
 def test_github_pagination():
 
@@ -123,13 +129,7 @@ def test_calendar_processing():
 
     assert result["details"]["all_day"] is True
 
-    import httpx
-import pytest
 
-from app.integrations.github import GitHubProvider
-from app.integrations.base import ProviderError
-
-import app.integrations.base as base
 
 
 def test_provider_retries_temporary_failure(monkeypatch):
