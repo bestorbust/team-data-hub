@@ -2,7 +2,7 @@
 
 ## Local results
 
-The 16 December 2026 review covered the local working tree. The same 53 backend
+The 16 December 2026 review covered the local working tree. The same 56 backend
 tests passed on in-memory SQLite and on a disposable PostgreSQL 16 database.
 PostgreSQL also passed the schema comparison, full migration rollback, upgrade
 and a repeated seed. The frontend passed lint and a production build.
@@ -34,6 +34,9 @@ Production sign-in, cloud deployment and concurrent traffic remain unverified.
 | Old draft, closed, recent and eight-day open PRs | Highlight only the long-open non-draft PR | One result with an explicit review request |
 | Switch to a team with no accessible activity | Clear all previous insight cards | Empty state appeared without the previous team's issue key |
 | Administrator checks external actors | Include calendar attendees and highlight identities absent from the snapshot | Suggestions included the attendee. The unmatched mapping was flagged and managers received HTTP 403 |
+| Admin edits names, sign-in email and team roles | Validate edits and revoke sessions when an email changes | Names and roles updated, blank names failed, previous sessions returned 401 |
+| Admin attempts to move a resource mapping across organisations | Preserve the old assignment on failure | HTTP 403, old mapping retained |
+| Admin corrects a member identity | Recompute that member's visible activity using the new identity | Only the newly mapped actor's activity appeared |
 | Apply migrations, roll back, reapply and seed twice | Recreate the schema and keep one initial admin | Schema check passed, rollback and reapply succeeded, second seed found the existing admin |
 
 ## Failure cases and limitations

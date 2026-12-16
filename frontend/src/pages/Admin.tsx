@@ -3,6 +3,8 @@ import type { FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import Integrations from './Integrations'
 import AccessPanel from '../components/AccessPanel'
+import AdminEdit from '../components/AdminEdit'
+import api from '../api/client'
 
 import {
   getOrganisations,
@@ -61,6 +63,8 @@ export default function Admin({
         : 'Request failed'
     )
   }
+
+  async function reload() { setDirectory(await getDirectory()) }
 
   useEffect(() => {
     let active = true
@@ -178,7 +182,11 @@ export default function Admin({
         </form>
 
         {orgs.map(org => (
-          <p key={org.id}>{org.name}</p>
+          <div className="user-row" key={org.id}>
+            <span>{org.name}</span>
+            <AdminEdit path={'/admin/organisations/' + org.id}
+              fields={[{ name: 'name', label: 'Organisation name', value: org.name }]} saved={reload} />
+          </div>
         ))}
       </section>
 
@@ -202,6 +210,11 @@ export default function Admin({
             Create team
           </button>
         </form>
+        {teams.map(team => <div className="user-row" key={team.id}>
+          <span>{orgs.find(o => o.id === team.organisation_id)?.name} / {team.name}</span>
+          <AdminEdit path={'/admin/teams/' + team.id}
+            fields={[{ name: 'name', label: 'Team name', value: team.name }]} saved={reload} />
+        </div>)}
       </section>
 
       <section className="status-card">
@@ -262,6 +275,10 @@ export default function Admin({
             <div>
               <strong>{user.name}</strong>
               <p>{user.email}</p>
+              <AdminEdit path={'/admin/users/' + user.id} fields={[
+                { name: 'name', label: 'Name', value: user.name },
+                { name: 'email', label: 'Sign-in email', value: user.email, type: 'email' },
+              ]} saved={reload} />
               {visibleAssignments
                 .filter(a => a.user_id === user.id)
                 .map(a => (
@@ -297,11 +314,23 @@ export default function Admin({
         <h3>Team assignments for these users</h3>
 
         {visibleAssignments.map(item => (
-          <p key={`${item.user_id}-${item.team_id}`}>
+          <div className="user-row" key={`${item.user_id}-${item.team_id}`}>
             {item.name} — {
               orgs.find(o => o.id === item.organisation_id)?.name
             } — {item.team} — {item.role}
-          </p>
+            <select aria-label={'Role for ' + item.name + ' in ' + item.team}
+              value={item.role} disabled={busy}
+              onChange={e => void runAction(async () => {
+                await api.patch('/admin/memberships/' + item.user_id + '/' + item.team_id, { role: e.target.value })
+              })}>
+              <option value="member">Member</option><option value="manager">Manager</option>
+            </select>
+            <button disabled={busy} onClick={() => {
+              if (window.confirm('Remove this user from this team?')) void runAction(async () => {
+                await api.delete('/admin/memberships/' + item.user_id + '/' + item.team_id)
+              })
+            }}>Remove membership</button>
+          </div>
         ))}
       </section>
     </div>

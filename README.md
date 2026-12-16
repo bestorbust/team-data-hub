@@ -102,6 +102,8 @@ The worker checks for due integrations every minute with a default interval of
 
 The [verification report](docs/evaluation.md) lists test cases, observed results
 and outstanding work.
+The [user linking guide](docs/user-linking.md) explains invitations, personal
+views and the editing controls in Administration and Access.
 
 Run `python -m pytest -q` in the activated backend environment. Tests use
 in-memory SQLite and simulated Google sign-in by default. To exercise PostgreSQL,

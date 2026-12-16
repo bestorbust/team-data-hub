@@ -25,6 +25,7 @@ interface Props {
 export default function Integrations({ organisations, mode = "connections" }: Props) {
 
   const [provider, setProvider] = useState<Provider>('github')
+  const [editing, setEditing] = useState<Integration>()
   const [items, setItems] = useState<Integration[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -122,6 +123,7 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
 
       form.reset()
       setProvider('github')
+      setEditing(undefined)
 
       return result
     })
@@ -143,9 +145,10 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
       {error && <p className="error">{error}</p>}
       {message && <p className="success">{message}</p>}
 
-      <form onSubmit={submit}>
+      {editing && <p>Updating this connection. Enter the provider token again to verify access.</p>}
+      <form key={editing?.id || 'new'} onSubmit={submit}>
 
-        <select name="organisation_id" required>
+        <select name="organisation_id" required defaultValue={editing?.organisation_id}>
           <option value="">Select organisation</option>
 
           {organisations.map(org => (
@@ -171,6 +174,7 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
             key="github-account"
             name="account"
             placeholder="GitHub organisation name"
+            defaultValue={editing?.configuration.account}
             required
           />
         )}
@@ -180,6 +184,7 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
             <input
               name="account"
               placeholder="https://example.atlassian.net"
+              defaultValue={editing?.configuration.account}
               required
             />
 
@@ -187,12 +192,14 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
               name="email"
               type="email"
               placeholder="Jira account email"
+              defaultValue={editing?.configuration.email}
               required
             />
 
             <input
               name="cloud_id"
               placeholder="Jira Cloud ID"
+              defaultValue={editing?.configuration.cloud_id}
               required
             />
           </>
@@ -203,6 +210,7 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
             key="calendar-account"
             name="account"
             placeholder="Shared Calendar ID"
+            defaultValue={editing?.configuration.account}
             required
           />
         )}
@@ -220,6 +228,7 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
         <button disabled={busy || !organisations.length}>
           {busy ? 'Processing...' : 'Connect / Update'}
         </button>
+        {editing && <button type="button" onClick={() => setEditing(undefined)}>Cancel edit</button>}
 
       </form>
 
@@ -237,6 +246,7 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
 
           <div>
             <strong>{item.provider.toUpperCase()}</strong>
+            <button disabled={busy} onClick={() => { setEditing(item); setProvider(item.provider) }}>Edit connection</button>
 
             <p>{item.configuration.account}</p>
 

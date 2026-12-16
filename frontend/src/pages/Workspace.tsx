@@ -1482,6 +1482,7 @@ export default function Workspace({
           <p>
 
             No authorised activity matches these filters.
+            {!isAdmin && ' A member needs a team resource assignment and the correct provider identity. Jira issues must be assigned to that identity. Calendar events must list it as an organiser or guest. Sharing a calendar or joining a board alone does not create personal activity.'}
 
           </p>
 

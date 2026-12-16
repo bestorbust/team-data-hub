@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
 from app.auth.security import require_admin, require_app_request
@@ -43,6 +44,78 @@ class InviteRequest(NameRequest):
 
 class AccountStatusRequest(BaseModel):
     is_active: bool
+
+
+class UserEdit(NameRequest):
+    email: EmailStr
+
+
+class RoleEdit(BaseModel):
+    role: Literal["manager", "member"]
+
+
+def commit_edit(db):
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "A record with these values already exists")
+
+
+def renamed(db, model, item_id, name):
+    item = db.get(model, item_id)
+    if not item:
+        raise HTTPException(404, "Record not found")
+    item.name = name.strip()
+    if not item.name:
+        raise HTTPException(422, "Name required")
+    return item
+
+
+@router.patch("/organisations/{item_id}")
+def edit_organisation(item_id: int, payload: NameRequest, db: Session = Depends(get_db)):
+    renamed(db, Organisation, item_id, payload.name)
+    commit_edit(db)
+    return {"message": "Organisation updated"}
+
+
+@router.patch("/teams/{item_id}")
+def edit_team(item_id: int, payload: NameRequest, db: Session = Depends(get_db)):
+    renamed(db, Team, item_id, payload.name)
+    commit_edit(db)
+    return {"message": "Team updated"}
+
+
+@router.patch("/users/{item_id}")
+def edit_user(item_id: int, payload: UserEdit, db: Session = Depends(get_db)):
+    user = renamed(db, User, item_id, payload.name)
+    email = str(payload.email).lower()
+    if user.email != email:
+        user.email = email
+        user.google_sub = None
+        db.execute(delete(AuthSession).where(AuthSession.user_id == item_id))
+    commit_edit(db)
+    return {"message": "User updated"}
+
+
+@router.patch("/memberships/{user_id}/{team_id}")
+def edit_membership(user_id: int, team_id: int, payload: RoleEdit, db: Session = Depends(get_db)):
+    membership = db.get(TeamMembership, (user_id, team_id))
+    if not membership:
+        raise HTTPException(404, "Membership not found")
+    membership.role_id = payload.role
+    commit_edit(db)
+    return {"message": "Role updated"}
+
+
+@router.delete("/memberships/{user_id}/{team_id}")
+def remove_membership(user_id: int, team_id: int, db: Session = Depends(get_db)):
+    membership = db.get(TeamMembership, (user_id, team_id))
+    if not membership:
+        raise HTTPException(404, "Membership not found")
+    db.delete(membership)
+    commit_edit(db)
+    return {"message": "Team membership removed"}
 
 
 @router.get("/organisations")

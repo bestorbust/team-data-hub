@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isAxiosError } from 'axios'
+import AccessReview from './AccessReview'
 
 import {
   getAccessConfig,
@@ -30,6 +31,10 @@ export default function AccessPanel({
   const [teamId, setTeamId] = useState('')
   const [sourceId, setSourceId] = useState('')
   const [actor, setActor] = useState('')
+  const [resourceEdit, setResourceEdit] = useState<number>()
+  const [identityEdit, setIdentityEdit] = useState<number>()
+  const [recordId, setRecordId] = useState('')
+  const [userId, setUserId] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -49,6 +54,8 @@ export default function AccessPanel({
     try {
       await action()
       setConfig(await getAccessConfig())
+      setResourceEdit(undefined)
+      setIdentityEdit(undefined)
       setMessage('Changes saved successfully')
 
     } catch (err) {
@@ -91,7 +98,7 @@ export default function AccessPanel({
     void run(() =>
       assignResource(
         Number(teamId),
-        Number(data.get('record_id'))
+        Number(data.get('record_id')), resourceEdit
       )
     )
   }
@@ -106,7 +113,7 @@ export default function AccessPanel({
       assignIdentity(
         Number(sourceId),
         Number(data.get('user_id')),
-        String(data.get('actor'))
+        String(data.get('actor')), identityEdit
       )
     )
   }
@@ -115,6 +122,7 @@ export default function AccessPanel({
     <section className="status-card">
 
       <h2>Resource & Identity Management</h2>
+      <AccessReview key={config ? JSON.stringify(config.identities) + JSON.stringify(config.mappings) : 'loading'} />
 
       <button
         disabled={busy}
@@ -149,6 +157,8 @@ export default function AccessPanel({
         <select
           key={teamId}
           name="record_id"
+          value={recordId}
+          onChange={e => setRecordId(e.target.value)}
           required
         >
           <option value="">Select provider resource</option>
@@ -161,8 +171,9 @@ export default function AccessPanel({
         </select>
 
         <button disabled={busy || !resources.length}>
-          Assign resource
+          {resourceEdit ? 'Save resource assignment' : 'Assign resource'}
         </button>
+        {resourceEdit && <button type="button" onClick={() => setResourceEdit(undefined)}>Cancel edit</button>}
 
       </form>
 
@@ -182,6 +193,11 @@ export default function AccessPanel({
             )?.title || mapping.resource_key}
           </span>
 
+          <button onClick={() => {
+            setResourceEdit(mapping.id)
+            setTeamId(String(mapping.team_id))
+            setRecordId(String(config.resources.find(r => r.integration_id === mapping.integration_id && r.resource_key === mapping.resource_key)?.id || ''))
+          }}>Edit assignment</button>
           <button
             disabled={busy}
             onClick={() =>
@@ -214,7 +230,7 @@ export default function AccessPanel({
           ))}
         </select>
 
-        <select key={sourceId} name="user_id" required>
+        <select key={sourceId} name="user_id" required value={userId} onChange={e => setUserId(e.target.value)}>
           <option value="">Select DataHub user</option>
 
           {allowedUsers.map(u => (
@@ -250,8 +266,9 @@ export default function AccessPanel({
 
 
         <button disabled={busy || !allowedUsers.length}>
-          Assign identity
+          {identityEdit ? 'Save identity mapping' : 'Assign identity'}
         </button>
+        {identityEdit && <button type="button" onClick={() => setIdentityEdit(undefined)}>Cancel edit</button>}
 
       </form>
 
@@ -276,6 +293,12 @@ export default function AccessPanel({
             {!identity.observed && <strong> · No matching synced activity</strong>}
           </span>
 
+          <button onClick={() => {
+            setIdentityEdit(identity.id)
+            setSourceId(String(identity.integration_id))
+            setUserId(String(identity.user_id))
+            setActor(identity.external_actor)
+          }}>Edit identity</button>
           <button
             disabled={busy}
             onClick={() =>

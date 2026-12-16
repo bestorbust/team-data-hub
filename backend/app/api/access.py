@@ -8,6 +8,8 @@ from app.database import get_db
 from app.auth.security import require_admin, require_app_request
 
 from app.models import (
+    User,
+    TeamMembership,
     Team,
     Integration,
     ProviderRecord,
@@ -15,6 +17,7 @@ from app.models import (
     TeamResourceAccess,
     ExternalIdentity
 )
+from app.services.access import accessible_records
 
 
 router = APIRouter(
@@ -52,6 +55,43 @@ def save(db):
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Mapping already exists or conflicts")
+
+
+@router.get("/review")
+def review_users(db: Session = Depends(get_db)):
+    result = []
+    for user in db.scalars(select(User).where(User.platform_role.is_(None))):
+        memberships = list(db.scalars(select(TeamMembership).where(TeamMembership.user_id == user.id)))
+        tasks = []
+        if not memberships:
+            tasks.append("Invite this account to an organisation and team")
+        for membership in memberships:
+            team = db.get(Team, membership.team_id)
+            for source in db.scalars(select(Integration).where(
+                Integration.organisation_id == membership.organisation_id, Integration.is_active
+            )):
+                mapping = db.scalar(select(TeamResourceAccess).where(
+                    TeamResourceAccess.team_id == team.id, TeamResourceAccess.integration_id == source.id
+                ))
+                identities = list(db.scalars(select(ExternalIdentity).where(
+                    ExternalIdentity.user_id == user.id, ExternalIdentity.integration_id == source.id
+                )))
+                prefix = f"{team.name} / {source.provider}"
+                if not mapping:
+                    tasks.append(prefix + " — assign the intended project, repository or calendar")
+                if membership.role_id == "member" and not identities:
+                    tasks.append(prefix + " — confirm and map the provider identity")
+                if source.status != "synced":
+                    tasks.append(prefix + " — run a successful sync")
+        visible = db.execute(accessible_records(db, user)).all()
+        counts = {}
+        for record, source in visible:
+            counts[source.provider] = counts.get(source.provider, 0) + 1
+        if not visible and memberships:
+            tasks.append("Check identity ownership and matching assigned issues, authored changes or event invitations")
+        result.append({"user_id": user.id, "name": user.name, "email": user.email,
+                       "active": user.is_active, "counts": counts, "tasks": tasks})
+    return result
 
 
 @router.get("")
@@ -264,6 +304,26 @@ def remove_resource(
     db.commit()
 
     return {"message": "Resource access removed"}
+
+
+@router.patch("/resources/{mapping_id}")
+def edit_resource(mapping_id: int, payload: ResourceRequest, db: Session = Depends(get_db)):
+    mapping = db.get(TeamResourceAccess, mapping_id)
+    if not mapping:
+        raise HTTPException(404, "Mapping not found")
+    db.delete(mapping)
+    db.flush()
+    return assign_resource(payload, db)
+
+
+@router.patch("/identities/{mapping_id}")
+def edit_identity(mapping_id: int, payload: IdentityRequest, db: Session = Depends(get_db)):
+    mapping = db.get(ExternalIdentity, mapping_id)
+    if not mapping:
+        raise HTTPException(404, "Identity not found")
+    db.delete(mapping)
+    db.flush()
+    return assign_identity(payload, db)
 
 
 @router.delete("/identities/{mapping_id}")

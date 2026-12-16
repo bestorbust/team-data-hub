@@ -576,3 +576,23 @@ def test_admin_suggestions_include_attendees_and_flag_unseen_identities(client, 
     assert observed["member-dev"] and not observed["absent"]
     login(client, "manager")
     assert client.get("/api/admin/access").status_code == 403
+
+
+def test_edit_mapping_rejects_cross_tenant_and_preserves_old_assignment(client, demo_access):
+    before = client.get("/api/admin/access").json()
+    mapping = before["mappings"][0]
+    failed = client.patch("/api/admin/access/resources/" + str(mapping["id"]), json={
+        "team_id": demo_access["teams"][1], "record_id": demo_access["resources"][0]
+    })
+    assert failed.status_code == 403
+    assert mapping in client.get("/api/admin/access").json()["mappings"]
+    identity = before["identities"][0]
+    response = client.patch("/api/admin/access/identities/" + str(identity["id"]), json={
+        "user_id": identity["user_id"], "integration_id": identity["integration_id"],
+        "external_actor": "another-dev"
+    })
+    assert response.status_code == 200
+    review = client.get("/api/admin/access/review").json()
+    assert next(r for r in review if r["user_id"] == identity["user_id"])["counts"] == {"github": 1}
+    login(client, "member")
+    assert titles(client) == {"Org0-another-dev"}

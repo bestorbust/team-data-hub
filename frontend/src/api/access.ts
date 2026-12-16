@@ -48,24 +48,26 @@ export async function getAccessConfig() {
 
 export async function assignResource(
   team_id: number,
-  record_id: number
+  record_id: number,
+  editing?: number
 ) {
-  await api.post('/admin/access/resources', {
+  await api.request({ method: editing ? 'patch' : 'post', url: '/admin/access/resources' + (editing ? '/' + editing : ''), data: {
     team_id,
     record_id,
-  })
+  } })
 }
 
 export async function assignIdentity(
   integration_id: number,
   user_id: number,
-  external_actor: string
+  external_actor: string,
+  editing?: number
 ) {
-  await api.post('/admin/access/identities', {
+  await api.request({ method: editing ? 'patch' : 'post', url: '/admin/access/identities' + (editing ? '/' + editing : ''), data: {
     integration_id,
     user_id,
     external_actor,
-  })
+  } })
 }
 
 export async function removeMapping(
