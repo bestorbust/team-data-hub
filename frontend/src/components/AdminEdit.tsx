@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import api from '../api/client'
+import { patchAdminRecord } from '../api/admin'
 
 type Field = { name: string, label: string, value: string, type?: string }
 export default function AdminEdit({ path, fields, saved }: {
@@ -15,7 +15,7 @@ export default function AdminEdit({ path, fields, saved }: {
     setBusy(true)
     setError('')
     try {
-      await api.patch(path, values)
+      await patchAdminRecord(path, values as Record<string, string>)
       await saved()
       setOpen(false)
     } catch (err) {

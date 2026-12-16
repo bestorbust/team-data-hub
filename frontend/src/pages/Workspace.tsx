@@ -8,6 +8,7 @@ import {
   getWorkspace,
   getWorkspaceOptions,
   getWorkspaceFacets,
+  getWorkspaceExportUrl,
 } from '../api/workspace'
 
 import type {
@@ -675,12 +676,11 @@ export default function Workspace({
   )
 
   function exportCsv() {
-    const params = new URLSearchParams()
-    const values: Record<string, string | undefined> = {
+    const exportUrl = getWorkspaceExportUrl({
       provider: provider || undefined,
-      organisation_id: organisation || undefined,
-      team_id: team || undefined,
-      integration_id: integrationId ? String(integrationId) : undefined,
+      organisation_id: organisation ? Number(organisation) : undefined,
+      team_id: team ? Number(team) : undefined,
+      integration_id: integrationId || undefined,
       resource_key: resourceKey,
       kind: kind || undefined,
       branch: branch || undefined,
@@ -691,13 +691,10 @@ export default function Workspace({
       issue_type: issueType || undefined,
       date_from: dateFrom || undefined,
       date_to: dateTo || undefined,
-      upcoming: upcoming ? 'true' : undefined,
+      upcoming: upcoming || undefined,
       search: search || undefined,
-    }
-    Object.entries(values).forEach(([key, value]) => {
-      if (value) params.set(key, value)
     })
-    window.location.assign('/api/workspace/records/export.csv?' + params.toString())
+    window.location.assign(exportUrl)
   }
 
 

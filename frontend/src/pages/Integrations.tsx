@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import SyncPanel from '../components/SyncPanel'
-import api from '../api/client'
 import {
   getIntegrations,
   connectIntegration,
   testIntegration,
   disconnectIntegration,
+  createIntegrationWebhookSecret,
 } from '../api/integrations'
 
 import type {
@@ -293,8 +293,7 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
               </button>
 
               {(item.provider === 'github' || item.provider === 'jira') && <button disabled={busy} onClick={() => void runAction(async () => {
-                const { data } = await api.post(`/admin/integrations/${item.id}/webhook-secret`)
-                setWebhook(data)
+                setWebhook(await createIntegrationWebhookSecret(item.id))
               })}>
                 Create webhook secret
               </button>}

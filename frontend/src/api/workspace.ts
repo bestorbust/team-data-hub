@@ -186,3 +186,24 @@ export async function getWorkspace(
   ).data
 
 }
+
+export type WorkspaceExportFilters = WorkspaceScope & {
+  branch?: string
+  board?: string
+  status?: string
+  priority?: string
+  assignee?: string
+  issue_type?: string
+  date_from?: string
+  date_to?: string
+  upcoming?: boolean
+  search?: string
+}
+
+export function getWorkspaceExportUrl(filters: WorkspaceExportFilters) {
+  const params = new URLSearchParams()
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
+  })
+  return '/api/workspace/records/export.csv?' + params.toString()
+}

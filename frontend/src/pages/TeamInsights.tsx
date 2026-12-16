@@ -3,30 +3,19 @@ import type { FormEvent } from 'react'
 import {
   ArrowUpRight, CalendarDays, CircleAlert, GitPullRequest, Link2, RefreshCw,
 } from 'lucide-react'
-import api from '../api/client'
 import { getWorkspaceOptions, type WorkspaceOptions } from '../api/workspace'
+import {
+  askTeamAssistant,
+  getTeamInsights,
+  type AssistantAnswer,
+  type InsightItem,
+  type InsightResult,
+  type TeamInsightsReport,
+} from '../api/teamInsights'
 import './TeamInsights.css'
 
-type Item = {
-  id: number
-  title: string
-  url: string | null
-  key: string | null
-  number: number | null
-  status: string | null
-  kind: string
-  occurred_at: string | null
-}
-
-type Insight = Item & {
-  related?: Item[]
-  related_count?: number
-  days?: number
-  due?: string
-  review_requested?: boolean
-  agenda_date?: string
-  category?: string
-}
+type Item = InsightItem
+type Insight = InsightResult
 
 const panels = [
   { key: 'overdue', label: 'Overdue issues', icon: CircleAlert, empty: 'No confirmed overdue issues.' },
@@ -37,13 +26,7 @@ const panels = [
 ] as const
 
 type Panel = typeof panels[number]['key']
-type Report = Record<Panel, { total: number, items: Insight[] }> & {
-  pr_days: number
-  meeting_days: number
-  as_of: string
-  unclassified: number
-  sources: { provider: string, last_synced_at: string | null, failed: boolean }[]
-}
+type Report = TeamInsightsReport
 const names: Record<string, string> = { calendar: 'Calendar', jira: 'Jira', github: 'GitHub', slack: 'Slack', teams: 'Microsoft Teams' }
 
 function timestamp(value: string | null) {
@@ -78,13 +61,11 @@ function Results({ team, refresh }: { team: number, refresh: number }) {
   const [report, setReport] = useState<Report | null>(null)
   const [failed, setFailed] = useState(false)
   const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState<{ answer: string, items: Item[] } | null>(null)
+  const [answer, setAnswer] = useState<AssistantAnswer | null>(null)
   const [asking, setAsking] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
-    api.get<Report>('/workspace/insights', {
-      params: { team_id: team }, signal: controller.signal,
-    }).then(({ data }) => setReport(data)).catch(() => {
+    getTeamInsights(team, controller.signal).then(setReport).catch(() => {
       if (!controller.signal.aborted) setFailed(true)
     })
     return () => controller.abort()
@@ -103,8 +84,7 @@ function Results({ team, refresh }: { team: number, refresh: number }) {
     setAsking(true)
     setAnswer(null)
     try {
-      const response = await api.post('/workspace/assistant', { team_id: team, question })
-      setAnswer(response.data)
+      setAnswer(await askTeamAssistant(team, question))
     } catch {
       setAnswer({ answer: 'Unable to search this team right now.', items: [] })
     } finally { setAsking(false) }

@@ -1,17 +1,16 @@
-import csv
-import io
-import re
 from pydantic import BaseModel, Field
 
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select, func, and_
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import select, func
+from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.auth.security import get_current_user
-from app.services.access import accessible_records
-from app.services.insights import team_insights, public_item
+from app.services.insights import team_insights
+from app.services.assistant import answer_workplace_question
+from app.services.workspace_export import export_authorized_records
+from app.services.workspace_query import scoped_query
 
 from app.models import (
     User,
@@ -35,39 +34,6 @@ router = APIRouter(
     prefix="/api/workspace",
     tags=["Workspace"]
 )
-
-
-RESOURCE_KINDS = (
-    "github_repo",
-    "jira_project",
-    "calendar_resource",
-    "slack_channel",
-    "teams_team",
-    "teams_channel"
-)
-
-
-def scoped_query(db, user, team_id=None):
-
-    resource = aliased(ProviderRecord)
-
-    query = (
-        accessible_records(db, user, team_id)
-        .join(
-            Organisation,
-            Organisation.id == Integration.organisation_id
-        )
-        .outerjoin(
-            resource,
-            and_(
-                resource.integration_id == Integration.id,
-                resource.resource_key == ProviderRecord.resource_key,
-                resource.kind.in_(RESOURCE_KINDS)
-            )
-        )
-    )
-
-    return query, resource
 
 
 @router.get("/options")
@@ -170,35 +136,7 @@ class AssistantQuestion(BaseModel):
 
 @router.post("/assistant")
 def workplace_assistant(payload: AssistantQuestion, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Answer common workplace questions using only records visible to the caller."""
-    report = team_insights(db, user, payload.team_id)
-    question = payload.question.casefold()
-    if any(word in question for word in ("overdue", "late", "past due")):
-        section = report["overdue"]
-        label = "overdue issue"
-    elif any(word in question for word in ("meeting", "calendar", "agenda", "deadline", "due")):
-        section = report["agenda"]
-        label = "agenda item"
-    elif any(word in question for word in ("pull request", "review", "pr")):
-        section = report["pending"]
-        label = "long-open pull request"
-    else:
-        terms = {word for word in re.findall(r"[a-z0-9_-]{3,}", question) if word not in {"what", "which", "show", "tell", "about", "team", "please"}}
-        query = accessible_records(db, user, payload.team_id).with_only_columns(ProviderRecord).order_by(ProviderRecord.occurred_at.desc().nulls_last()).limit(500)
-        matched = []
-        for row in db.scalars(query):
-            haystack = (row.title + " " + str(row.details.get("key", ""))).casefold()
-            score = sum(term in haystack for term in terms)
-            if score:
-                matched.append((score, row))
-        matched.sort(key=lambda pair: (-pair[0], -(pair[1].id or 0)))
-        items = [{**public_item(row), "reason": "Matched your search terms"} for _, row in matched[:5]]
-        return {"answer": f"I found {len(matched)} matching authorised record(s)." if items else "I could not find a matching authorised record in this team.", "items": items, "as_of": report["as_of"]}
-    return {
-        "answer": f"There are {section['total']} {label}(s) in the authorised team view.",
-        "items": section["items"][:5],
-        "as_of": report["as_of"],
-    }
+    return answer_workplace_question(db, user, payload.team_id, payload.question)
 
 
 @router.get("/facets")
@@ -492,37 +430,15 @@ def export_records_csv(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    query, resource = scoped_query(db, user, team_id)
-    query = apply_scope(query, provider, organisation_id, integration_id, resource_key, kind)
-    query = apply_filters(query, db.get_bind().dialect.name, branch=branch, board=board,
-                          status=status, priority=priority, assignee=assignee,
-                          issue_type=issue_type, date_from=date_from, date_to=date_to,
-                          upcoming=upcoming)
-    if search.strip():
-        query = query.where(ProviderRecord.title.icontains(search.strip(), autoescape=True))
-    rows = db.execute(query.add_columns(Organisation.name, resource.title).order_by(
-        ProviderRecord.occurred_at.desc().nulls_last(), ProviderRecord.id.desc()
-    ).limit(20001)).all()
-    if len(rows) > 20000:
-        raise HTTPException(413, "Narrow the filters to export at most 20,000 records")
-
-    output = io.StringIO(newline="")
-    writer = csv.writer(output)
-    writer.writerow(["organisation", "provider", "type", "resource", "title", "status", "actor", "occurred_at", "url"])
-    for record, integration, _organisation, _resource in rows:
-        values = [_organisation, integration.provider, record.kind,
-                  _resource or record.resource_key, record.title, record.status, record.actor,
-                  record.occurred_at.isoformat() if record.occurred_at else "", record.external_url]
-        # Prevent spreadsheet formula execution for exported untrusted provider text.
-        def safe_cell(value):
-            if isinstance(value, str):
-                first = value.lstrip(" \t\r\n")[:1]
-                if first and first in "=+-@":
-                    return "'" + value
-            return value
-        writer.writerow([safe_cell(value) for value in values])
+    content = export_authorized_records(db, user, {
+        "provider": provider, "team_id": team_id, "organisation_id": organisation_id,
+        "integration_id": integration_id, "resource_key": resource_key, "kind": kind,
+        "branch": branch, "board": board, "status": status, "priority": priority,
+        "assignee": assignee, "issue_type": issue_type, "date_from": date_from,
+        "date_to": date_to, "upcoming": upcoming, "search": search,
+    })
     return StreamingResponse(
-        iter([output.getvalue()]),
+        iter([content]),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": "attachment; filename=datahub-activity.csv", "Cache-Control": "no-store"},
     )

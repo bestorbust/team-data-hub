@@ -7,6 +7,17 @@ import type {
   TeamAssignment,
 } from '../types/auth'
 
+export interface AuditEntry {
+  id: number
+  actor_user_id: number | null
+  organisation_id: number | null
+  action: string
+  entity_type: string
+  entity_id: string | null
+  details: Record<string, unknown>
+  created_at: string
+}
+
 export async function getOrganisations() {
   return (await api.get<Organisation[]>('/admin/organisations')).data
 }
@@ -65,4 +76,20 @@ export async function updateUserStatus(
   await api.patch(`/admin/users/${userId}/status`, {
     is_active,
   })
+}
+
+export async function updateMembershipRole(userId: number, teamId: number, role: 'manager' | 'member') {
+  await api.patch(`/admin/memberships/${userId}/${teamId}`, { role })
+}
+
+export async function removeMembership(userId: number, teamId: number) {
+  await api.delete(`/admin/memberships/${userId}/${teamId}`)
+}
+
+export async function getAuditHistory(limit = 250) {
+  return (await api.get<AuditEntry[]>('/admin/audit', { params: { limit } })).data
+}
+
+export async function patchAdminRecord(path: string, values: Record<string, string>) {
+  await api.patch(path, values)
 }

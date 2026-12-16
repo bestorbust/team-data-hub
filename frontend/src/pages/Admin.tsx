@@ -4,8 +4,6 @@ import { isAxiosError } from 'axios'
 import Integrations from './Integrations'
 import AccessPanel from '../components/AccessPanel'
 import AdminEdit from '../components/AdminEdit'
-import api from '../api/client'
-
 import {
   getOrganisations,
   getTeams,
@@ -15,6 +13,9 @@ import {
   createTeam,
   inviteUser,
   updateUserStatus,
+  updateMembershipRole,
+  removeMembership,
+  getAuditHistory,
 } from '../api/admin'
 
 import type {
@@ -323,13 +324,13 @@ export default function Admin({
             <select aria-label={'Role for ' + item.name + ' in ' + item.team}
               value={item.role} disabled={busy}
               onChange={e => void runAction(async () => {
-                await api.patch('/admin/memberships/' + item.user_id + '/' + item.team_id, { role: e.target.value })
+                await updateMembershipRole(item.user_id, item.team_id, e.target.value as 'manager' | 'member')
               })}>
               <option value="member">Member</option><option value="manager">Manager</option>
             </select>
             <button disabled={busy} onClick={() => {
               if (window.confirm('Remove this user from this team?')) void runAction(async () => {
-                await api.delete('/admin/memberships/' + item.user_id + '/' + item.team_id)
+                await removeMembership(item.user_id, item.team_id)
               })
             }}>Remove membership</button>
           </div>
@@ -347,8 +348,8 @@ function AuditLogView() {
   }>>([])
   const [error, setError] = useState('')
   useEffect(() => {
-    api.get('/admin/audit', { params: { limit: 250 } })
-      .then(({ data }) => setRows(data))
+    getAuditHistory(250)
+      .then(setRows)
       .catch(() => setError('Unable to load audit history'))
   }, [])
   return <div className="admin-panel">

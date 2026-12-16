@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react'
-import api from '../api/client'
-
-type Review = { user_id: number, name: string, email: string, active: boolean, counts: Record<string, number>, tasks: string[] }
+import { getAccessReview, type AccessReviewRow } from '../api/access'
 export default function AccessReview() {
-  const [rows, setRows] = useState<Review[]>([])
+  const [rows, setRows] = useState<AccessReviewRow[]>([])
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
   useEffect(() => {
     let active = true
-    api.get<Review[]>('/admin/access/review').then(({ data }) => {
+    getAccessReview().then(data => {
       if (active) { setRows(data); setError('') }
     }).catch(() => { if (active) setError('Unable to review user access') })
     return () => { active = false }

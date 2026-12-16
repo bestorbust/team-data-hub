@@ -42,6 +42,19 @@ export interface AccessConfig {
   }[]
 }
 
+export interface AccessReviewRow {
+  user_id: number
+  name: string
+  email: string
+  active: boolean
+  counts: Record<string, number>
+  tasks: string[]
+}
+
+export async function getAccessReview() {
+  return (await api.get<AccessReviewRow[]>('/admin/access/review')).data
+}
+
 export async function getAccessConfig() {
   return (await api.get<AccessConfig>('/admin/access')).data
 }
