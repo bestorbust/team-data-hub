@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -60,34 +60,45 @@ def save(db):
 @router.get("/review")
 def review_users(db: Session = Depends(get_db)):
     result = []
+    teams = {t.id: t for t in db.scalars(select(Team))}
+    sources = list(db.scalars(select(Integration).where(Integration.is_active)))
+    memberships_by_user = {}
+    for membership in db.scalars(select(TeamMembership)):
+        memberships_by_user.setdefault(membership.user_id, []).append(membership)
+    resource_pairs = set(db.execute(select(
+        TeamResourceAccess.team_id, TeamResourceAccess.integration_id
+    )))
+    identity_pairs = {}
+    for identity in db.scalars(select(ExternalIdentity)):
+        identity_pairs.setdefault((identity.user_id, identity.integration_id), []).append(identity.external_actor)
     for user in db.scalars(select(User).where(User.platform_role.is_(None))):
-        memberships = list(db.scalars(select(TeamMembership).where(TeamMembership.user_id == user.id)))
+        memberships = memberships_by_user.get(user.id, [])
         tasks = []
         if not memberships:
             tasks.append("Invite this account to an organisation and team")
         for membership in memberships:
-            team = db.get(Team, membership.team_id)
-            for source in db.scalars(select(Integration).where(
-                Integration.organisation_id == membership.organisation_id, Integration.is_active
-            )):
-                mapping = db.scalar(select(TeamResourceAccess).where(
-                    TeamResourceAccess.team_id == team.id, TeamResourceAccess.integration_id == source.id
-                ))
-                identities = list(db.scalars(select(ExternalIdentity).where(
-                    ExternalIdentity.user_id == user.id, ExternalIdentity.integration_id == source.id
-                )))
+            team = teams[membership.team_id]
+            for source in sources:
+                if source.organisation_id != membership.organisation_id:
+                    continue
+                mapping = (team.id, source.id) in resource_pairs
+                identities = identity_pairs.get((user.id, source.id), [])
                 prefix = f"{team.name} / {source.provider}"
                 if not mapping:
                     tasks.append(prefix + " — assign the intended project, repository or calendar")
                 if membership.role_id == "member" and not identities:
                     tasks.append(prefix + " — confirm and map the provider identity")
+                if membership.role_id == "member" and source.provider == "calendar" and any(
+                    actor.endswith("@group.calendar.google.com") for actor in identities
+                ):
+                    tasks.append(prefix + " — replace the shared calendar ID with a confirmed personal organiser or attendee email")
                 if source.status != "synced":
                     tasks.append(prefix + " — run a successful sync")
-        visible = db.execute(accessible_records(db, user)).all()
-        counts = {}
-        for record, source in visible:
-            counts[source.provider] = counts.get(source.provider, 0) + 1
-        if not visible and memberships:
+        counts = dict(db.execute(
+            accessible_records(db, user).with_only_columns(Integration.provider, func.count())
+            .group_by(Integration.provider)
+        ).all())
+        if not counts and memberships:
             tasks.append("Check identity ownership and matching assigned issues, authored changes or event invitations")
         result.append({"user_id": user.id, "name": user.name, "email": user.email,
                        "active": user.is_active, "counts": counts, "tasks": tasks})

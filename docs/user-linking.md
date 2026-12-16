@@ -31,11 +31,16 @@ team resource assignment, and no stored event listed the reported email as a
 guest. The GitHub connection belonged to a different organisation and was
 not assigned to this team.
 
-The Jira browser showed two issues assigned to the named person. An exact email
-search returned one candidate but Jira hid the email in that response. Confirm
-that account before replacing the existing identity. Assign the intended calendar
-to the team, then either invite the person to the intended events or decide on
-a separate policy for team-wide calendar visibility.
+After the account owner confirmed the Jira candidate, the identity was corrected
+and BACK1 was assigned to Engineering with explicit approval. The member's live
+workspace then showed the two assigned issues. Calendar linking remains a separate
+step. The selected policy continues to show personal events only.
+
+The admin review found a manager with one visible calendar event, one member
+with no provider identity mappings, and the corrected member with two Jira
+issues. GitHub repositories still need team assignments. Confirm real provider
+logins before replacing placeholder identities. A calendar resource ID is not
+a person's organiser or attendee email.
 
 ## Editable administration fields
 

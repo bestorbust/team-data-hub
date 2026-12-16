@@ -596,3 +596,25 @@ def test_edit_mapping_rejects_cross_tenant_and_preserves_old_assignment(client, 
     assert next(r for r in review if r["user_id"] == identity["user_id"])["counts"] == {"github": 1}
     login(client, "member")
     assert titles(client) == {"Org0-another-dev"}
+
+
+def test_jira_types_are_preserved_and_filtered_after_authorisation(client, insight_team):
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        issues = list(db.scalars(select(ProviderRecord).where(ProviderRecord.kind == "jira_issue").order_by(ProviderRecord.id)))
+        for issue, type_name in zip(issues, ["Bug", "Task", "Story", "Epic"]):
+            issue.details = {**issue.details, "issue_type": type_name}
+        db.commit()
+    finally:
+        generator.close()
+    login(client, "member")
+    facets = client.get("/api/workspace/facets?provider=jira").json()
+    assert facets["issue_types"] == ["Bug", "Epic", "Story", "Task"]
+    response = client.get("/api/workspace/records?provider=jira&issue_type=Bug").json()
+    assert response["total"] == 1
+    assert response["items"][0]["details"]["issue_type"] == "Bug"
+    assert response["items"][0]["title"] == "Task 1"
+    login(client, "outsider")
+    assert client.get("/api/workspace/facets?provider=jira").json()["issue_types"] == []
+    assert client.get("/api/workspace/records?issue_type=Bug").json()["total"] == 0

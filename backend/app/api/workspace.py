@@ -235,6 +235,7 @@ def list_records(
     ),
 
     date_from: date | None = None,
+    issue_type: str | None = Query(None, max_length=150),
 
     date_to: date | None = None,
 
@@ -289,6 +290,7 @@ def list_records(
         priority=priority,
 
         assignee=assignee,
+        issue_type=issue_type,
 
         date_from=date_from,
 

@@ -40,6 +40,11 @@ const LABELS: Record<string, string> = {
 
 }
 
+function activityLabel(item: WorkspaceRecord) {
+  return item.kind === 'jira_issue' && typeof item.details.issue_type === 'string'
+    ? item.details.issue_type : LABELS[item.kind] || item.kind
+}
+
 
 // Only allow HTTPS external links
 
@@ -138,6 +143,7 @@ export default function Workspace({
 
   const [assignee, setAssignee] =
     useState('')
+  const [issueType, setIssueType] = useState('')
 
   const [dateFrom, setDateFrom] =
     useState('')
@@ -186,6 +192,7 @@ export default function Workspace({
     setStatus('')
     setPriority('')
     setAssignee('')
+    setIssueType('')
     setUpcoming(false)
 
   }
@@ -353,6 +360,7 @@ export default function Workspace({
           priority: priority || undefined,
 
           assignee: assignee || undefined,
+          issue_type: issueType || undefined,
 
           date_from: dateFrom || undefined,
 
@@ -423,6 +431,7 @@ export default function Workspace({
     status,
     priority,
     assignee,
+    issueType,
     dateFrom,
     dateTo,
     upcoming,
@@ -982,6 +991,11 @@ export default function Workspace({
         {provider === 'jira' && (
 
           <>
+            <select aria-label="Jira work type" disabled={!facets} value={issueType}
+              onChange={e => { setIssueType(e.target.value); setPage(0) }}>
+              <option value="">All Jira work types</option>
+              {facets?.issue_types?.map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
 
             <select
 
@@ -1549,7 +1563,7 @@ export default function Workspace({
 
                   <p>
 
-                    {LABELS[item.kind] || item.kind}
+                    {activityLabel(item)}
 
                   </p>
 

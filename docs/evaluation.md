@@ -2,7 +2,7 @@
 
 ## Local results
 
-The 16 December 2026 review covered the local working tree. The same 56 backend
+The 16 December 2026 review covered the local working tree. The same 57 backend
 tests passed on in-memory SQLite and on a disposable PostgreSQL 16 database.
 PostgreSQL also passed the schema comparison, full migration rollback, upgrade
 and a repeated seed. The frontend passed lint and a production build.
@@ -37,6 +37,9 @@ Production sign-in, cloud deployment and concurrent traffic remain unverified.
 | Admin edits names, sign-in email and team roles | Validate edits and revoke sessions when an email changes | Names and roles updated, blank names failed, previous sessions returned 401 |
 | Admin attempts to move a resource mapping across organisations | Preserve the old assignment on failure | HTTP 403, old mapping retained |
 | Admin corrects a member identity | Recompute that member's visible activity using the new identity | Only the newly mapped actor's activity appeared |
+| Filter Jira by work type as a member | Use the stored Bug/Task/Story/Epic value after access filtering | Only the requested type appeared and the outsider received zero rows |
+| Admin saves existing values in team, user and resource editors | Preserve existing configuration and complete the save | The editors closed after saving and the resource editor displayed success |
+| Admin filters the hosted Jira snapshot to Bug | Show the two stored bugs | Both bug rows appeared with their Bug labels |
 | Apply migrations, roll back, reapply and seed twice | Recreate the schema and keep one initial admin | Schema check passed, rollback and reapply succeeded, second seed found the existing admin |
 
 ## Failure cases and limitations

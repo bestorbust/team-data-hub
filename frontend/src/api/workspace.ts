@@ -58,6 +58,7 @@ export interface WorkspaceScope {
 // Dynamic dropdown values
 
 export interface WorkspaceFacets {
+  issue_types: string[]
 
   statuses: string[]
 
@@ -165,6 +166,7 @@ export async function getWorkspace(
     status?: string
     priority?: string
     assignee?: string
+    issue_type?: string
     date_from?: string
     date_to?: string
     upcoming?: boolean

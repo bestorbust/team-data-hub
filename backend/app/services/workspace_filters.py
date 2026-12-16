@@ -105,6 +105,7 @@ def apply_filters(
     status=None,
     priority=None,
     assignee=None,
+    issue_type=None,
     date_from=None,
     date_to=None,
     upcoming=False
@@ -169,6 +170,12 @@ def apply_filters(
 
     if status:
         query = query.where(r.status == status)
+
+    if issue_type:
+        query = query.where(
+            r.kind == "jira_issue",
+            r.details["issue_type"].as_string() == issue_type
+        )
 
     if priority:
 
@@ -253,7 +260,8 @@ def activity_facets(db, query, provider):
         "branches": [],
         "boards": [],
         "priorities": [],
-        "assignees": []
+        "assignees": [],
+        "issue_types": []
     }
 
     # GitHub dropdown values
@@ -298,6 +306,10 @@ def activity_facets(db, query, provider):
 
     # Jira dropdown values
     if provider == "jira":
+        result["issue_types"] = values(
+            select(scope.c.details["issue_type"].as_string())
+            .where(scope.c.kind == "jira_issue").distinct()
+        )
 
         result["priorities"] = values(
             select(
