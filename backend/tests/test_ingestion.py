@@ -122,3 +122,69 @@ def test_calendar_processing():
     assert result["title"] == "Sprint planning"
 
     assert result["details"]["all_day"] is True
+
+    import httpx
+import pytest
+
+from app.integrations.github import GitHubProvider
+from app.integrations.base import ProviderError
+
+import app.integrations.base as base
+
+
+def test_provider_retries_temporary_failure(monkeypatch):
+
+    monkeypatch.setattr(base, "sleep", lambda _: None)
+
+    attempts = []
+
+    def handler(request):
+
+        attempts.append(1)
+
+        if len(attempts) == 1:
+            return httpx.Response(503)
+
+        return httpx.Response(200, json={"ok": True})
+
+    provider = GitHubProvider({"account": "demo"})
+
+    with httpx.Client(
+        transport=httpx.MockTransport(handler)
+    ) as client:
+
+        result = provider.request(
+            client,
+            "https://api.github.com/test",
+            None, None, None
+        )
+
+    assert result == {"ok": True}
+    assert len(attempts) == 2
+
+
+def test_provider_does_not_retry_invalid_credentials():
+
+    attempts = []
+
+    def handler(request):
+
+        attempts.append(1)
+
+        return httpx.Response(401)
+
+    provider = GitHubProvider({"account": "demo"})
+
+    with httpx.Client(
+        transport=httpx.MockTransport(handler)
+    ) as client:
+
+        with pytest.raises(ProviderError):
+
+            provider.request(
+                client,
+                "https://api.github.com/test",
+                None, None, None
+            )
+
+    assert len(attempts) == 1

@@ -13,9 +13,9 @@ from app.services.ingestion import (
 
 from app.workers.locks import integration_lock
 from app.workers.errors import describe_error
+from contextlib import nullcontext
 
-
-def run_one(integration_id, provider, stage="all"):
+def run_one(integration_id, provider, stage="all", lock_held=False):
 
     started = perf_counter()
 
@@ -31,8 +31,14 @@ def run_one(integration_id, provider, stage="all"):
     current_stage = "locking"
 
     try:
+        lock = (
+            nullcontext(True)
+            if lock_held
+            else integration_lock(integration_id)
+        )
 
-        with integration_lock(integration_id) as acquired:
+        with lock as acquired:
+        # with integration_lock(integration_id) as acquired:
 
             if not acquired:
 

@@ -48,15 +48,16 @@ def collect_one(integration_id):
 
         unique = {}
 
-        for data in collect_data(item.provider, provider):
+        with provider:
+            for data in collect_data(item.provider, provider):
 
-            key = (
-                data["kind"],
-                data["resource_key"],
-                data["external_id"]
-            )
+                key = (
+                    data["kind"],
+                    data["resource_key"],
+                    data["external_id"]
+                )
 
-            unique[key] = data
+                unique[key] = data
 
         # Replace raw snapshot only after successful collection.
         db.execute(

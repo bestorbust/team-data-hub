@@ -116,6 +116,15 @@ export default function SyncPanel({ integrations }: Props) {
     <section className="status-card">
 
       <h2>Data Synchronisation</h2>
+      <p>
+        Automatic synchronisation runs every 30 minutes
+        when the scheduled worker is active.
+      </p>
+
+      <p>
+        Previously collected data remains available
+        if a provider sync fails.
+      </p>
 
       {error && <p className="error">{error}</p>}
 
@@ -146,6 +155,13 @@ export default function SyncPanel({ integrations }: Props) {
 
               <p>Status: {latest?.status || item.status}</p>
             </div>
+            <p>
+              Last successful sync: {
+                item.last_synced_at
+                  ? new Date(item.last_synced_at).toLocaleString()
+                  : 'Not synced yet'
+              }
+            </p>
 
             <button
               disabled={busy || pending(item.id)}
@@ -159,6 +175,7 @@ export default function SyncPanel({ integrations }: Props) {
       })}
 
       <h3>Sync History</h3>
+      
 
       {jobs.length === 0 && <p>No sync jobs yet.</p>}
 
