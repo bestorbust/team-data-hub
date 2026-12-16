@@ -15,12 +15,22 @@ export async function getTeams() {
   return (await api.get<Team[]>('/admin/teams')).data
 }
 
-export async function getUsers() {
-  return (await api.get<User[]>('/admin/users')).data
+async function getDirectory<T>(path: string) {
+  const rows: T[] = []
+  const limit = 500
+  for (;;) {
+    const { data } = await api.get<T[]>(path, { params: { offset: rows.length, limit } })
+    rows.push(...data)
+    if (data.length < limit) return rows
+  }
 }
 
-export async function getMemberships() {
-  return (await api.get<TeamAssignment[]>('/admin/memberships')).data
+export function getUsers() {
+  return getDirectory<User>('/admin/users')
+}
+
+export function getMemberships() {
+  return getDirectory<TeamAssignment>('/admin/memberships')
 }
 
 export async function createOrganisation(name: string) {

@@ -32,11 +32,13 @@ export interface AccessConfig {
     user_id: number
     integration_id: number
     external_actor: string
+    observed: boolean
   }[]
 
   actors: {
     integration_id: number
     external_actor: string
+    label: string
   }[]
 }
 

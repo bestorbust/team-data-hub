@@ -83,14 +83,37 @@ def access_configuration(db: Session = Depends(get_db)):
         select(ExternalIdentity)
     ).all()
 
-    actors = db.execute(
+    observed = db.execute(
         select(
             ProviderRecord.integration_id,
-            ProviderRecord.actor
+            Integration.provider,
+            ProviderRecord.actor,
+            ProviderRecord.details["assignee"].as_string(),
+            ProviderRecord.details["author_name"].as_string()
         )
-        .where(ProviderRecord.actor.is_not(None))
+        .join(Integration, Integration.id == ProviderRecord.integration_id)
+        .where(Integration.is_active.is_(True), ProviderRecord.actor.is_not(None))
         .distinct()
     ).all()
+
+    actors = {}
+    for source_id, provider, actor, assignee, author in observed:
+        value = actor if provider == "jira" else actor.lower()
+        name = assignee if provider == "jira" else author
+        names = actors.setdefault((source_id, value), set())
+        if name:
+            names.add(name)
+
+    # Calendar attendees may never have organised a meeting themselves.
+    for source_id, details in db.execute(
+        select(ProviderRecord.integration_id, ProviderRecord.details)
+        .join(Integration, Integration.id == ProviderRecord.integration_id)
+        .where(Integration.is_active.is_(True), ProviderRecord.kind == "calendar_event")
+    ):
+        for attendee in details.get("attendees", []):
+            email = attendee.get("email")
+            if email:
+                actors.setdefault((source_id, email.lower()), set())
 
     return {
         "resources": [
@@ -127,16 +150,18 @@ def access_configuration(db: Session = Depends(get_db)):
                 "id": item.id,
                 "user_id": item.user_id,
                 "integration_id": item.integration_id,
-                "external_actor": item.external_actor
+                "external_actor": item.external_actor,
+                "observed": (item.integration_id, item.external_actor) in actors
             }
             for item in identities
         ],
         "actors": [
             {
                 "integration_id": integration_id,
-                "external_actor": actor
+                "external_actor": actor,
+                "label": " / ".join(sorted(names)) or actor
             }
-            for integration_id, actor in actors
+            for (integration_id, actor), names in sorted(actors.items())
         ]
     }
 

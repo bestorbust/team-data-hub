@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 
-from app.integrations.collector import github_pages
+from app.integrations.collector import (
+    collect_calendar, collect_jira, github_pages, jira_board_issues
+)
 from app.integrations.processor import process_records
 import httpx
 import pytest
@@ -71,6 +73,65 @@ def test_jira_processing():
     assert result["status"] == "In Progress"
 
 
+def test_jira_site_snapshot_with_shared_board():
+    calls = []
+
+    class Jira:
+        def base_url(self):
+            return "https://example.atlassian.net"
+
+        def authentication(self):
+            return None
+
+        def get(self, url, auth, params):
+            if url.endswith("/project/search"):
+                return {"isLast": True, "values": [
+                    {"id": "1", "name": "Core"}, {"id": "2", "name": "Web"}
+                ]}
+            if url.endswith("/search/jql"):
+                project = params["jql"].split()[2]
+                category = "done" if project == "1" else "indeterminate"
+                return {"issues": [{
+                    "id": project, "key": f"DEMO-{project}",
+                    "fields": {
+                        "summary": "Review",
+                        "status": {"name": "Review", "statusCategory": {"key": category}}
+                    }
+                }]}
+            if url.endswith("/board"):
+                calls.append("boards")
+                return {"isLast": True, "values": [{"id": 8, "name": "Shared"}]}
+            assert url.endswith("/board/8/issue")
+            token = params.get("nextPageToken")
+            calls.append(token)
+            if token is None:
+                return {"issues": [{"id": "1"}], "nextPageToken": "second"}
+            return {"issues": [{"id": "2"}], "isLast": True}
+
+    provider = Jira()
+    raw = [SimpleNamespace(integration_id=1, **row) for row in collect_jira(provider)]
+    assert calls == ["boards", None, "second"]
+    integration = SimpleNamespace(configuration={"account": provider.base_url()})
+    records = process_records(raw, integration)
+    assert len(records) == 5
+    issues = [r["details"] for r in records if r["kind"] == "jira_issue"]
+    assert [r["status_category"] for r in issues] == ["done", "indeterminate"]
+    assert [r["board_ids"] for r in issues] == [["8"], ["8"]]
+
+
+@pytest.mark.parametrize("token", [None, "repeated"])
+def test_jira_rejects_incomplete_board_pages(token):
+    provider = SimpleNamespace(
+        base_url=lambda: "https://example.atlassian.net",
+        authentication=lambda: None,
+        get=lambda *args, **kwargs: {
+            "issues": [], "isLast": False, "nextPageToken": token
+        }
+    )
+    with pytest.raises(ProviderError, match="page token"):
+        list(jira_board_issues(provider, "8"))
+
+
 def test_duplicate_commit_processing():
 
     payload = {
@@ -104,6 +165,30 @@ def test_duplicate_commit_processing():
     assert records[0]["details"]["branches"] == [
         "develop", "main"
     ]
+
+
+def test_calendar_excludes_private_confidential_and_cancelled_events_before_storage():
+    def get(url, headers, params=None):
+        if not url.endswith("/events"):
+            return {"summary": "Shared"}
+        if params.get("pageToken") == "second":
+            return {"accessRole": "reader", "items": [{"id": "visible"}]}
+        return {
+            "accessRole": "reader", "nextPageToken": "second",
+            "items": [
+                {"id": "a", "visibility": "private"},
+                {"id": "b", "visibility": "confidential"},
+                {"id": "c", "status": "cancelled"}
+            ]
+        }
+
+    provider = SimpleNamespace(
+        config={"account": "shared@group.calendar.google.com"},
+        get=get, access_token=lambda: "test"
+    )
+    rows = list(collect_calendar(provider))
+    assert [row["kind"] for row in rows] == ["calendar_resource", "calendar_event"]
+    assert rows[1]["external_id"] == "visible"
 
 
 def test_calendar_processing():

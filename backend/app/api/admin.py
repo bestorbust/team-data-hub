@@ -1,13 +1,14 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.auth.security import require_admin, require_app_request
 from app.models import (
+    AuthSession,
     User,
     Organisation,
     Team,
@@ -142,6 +143,10 @@ def invite_user(
     if not team:
         raise HTTPException(404, "Team not found")
 
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(422, "Name required")
+
     email = str(payload.email).lower()
 
     user = db.scalar(
@@ -151,7 +156,7 @@ def invite_user(
     if user is None:
         user = User(
             email=email,
-            name=payload.name.strip(),
+            name=name,
             is_active=True
         )
 
@@ -198,10 +203,14 @@ def invite_user(
 
 
 @router.get("/users")
-def list_users(db: Session = Depends(get_db)):
+def list_users(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db)
+):
 
     users = db.scalars(
-        select(User).order_by(User.id).limit(100)
+        select(User).order_by(User.id).offset(offset).limit(limit)
     ).all()
 
     return [
@@ -218,6 +227,8 @@ def list_users(db: Session = Depends(get_db)):
 
 @router.get("/memberships")
 def list_memberships(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db)
 ):
 
@@ -226,7 +237,8 @@ def list_memberships(
         .join(User, User.id == TeamMembership.user_id)
         .join(Team, Team.id == TeamMembership.team_id)
         .order_by(User.id, Team.id)
-        .limit(100)
+        .offset(offset)
+        .limit(limit)
     ).all()
 
     return [
@@ -261,6 +273,8 @@ def update_account_status(
         )
 
     user.is_active = payload.is_active
+    if not user.is_active:
+        db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
 
     db.commit()
 

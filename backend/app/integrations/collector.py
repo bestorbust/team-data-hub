@@ -143,7 +143,7 @@ def collect_jira(provider):
 
         project_id = str(project["id"])
 
-        if not project_id.isdigit():
+        if not project_id.isascii() or not project_id.isdigit():
             raise ProviderError("Invalid Jira project ID")
 
         project_key = f"project:{project_id}"
@@ -193,15 +193,62 @@ def collect_jira(provider):
         else:
             raise ProviderError("Jira issue pagination limit reached")
 
-    for board in jira_offset_pages(
-        provider, "/rest/agile/1.0/board"
-    ):
+    # A board can span projects. Fetch it once for the entire site.
+    for board in jira_offset_pages(provider, "/rest/agile/1.0/board"):
+        board_id = str(board["id"])
+        if not board_id.isascii() or not board_id.isdigit():
+            raise ProviderError("Invalid Jira board ID")
 
-        yield record(
-            "jira_board",
-            f"board:{board['id']}",
-            board["id"], board
+        board_key = f"board:{board_id}"
+        yield record("jira_board", board_key, board_id, board)
+
+        for issue in jira_board_issues(provider, board_id):
+            yield record("jira_board_issue", board_key, issue["id"], issue)
+
+
+def jira_board_issues(provider, board_id):
+
+    params = {
+        "maxResults": 100,
+        "fields": "key"
+    }
+
+    seen_tokens = set()
+
+    for _ in range(MAX_PAGES):
+
+        result = provider.get(
+            f"{provider.base_url()}/rest/software/1.0/board/{board_id}/issue",
+            auth=provider.authentication(),
+            params=params
         )
+
+        for issue in result["issues"]:
+            yield issue
+
+        token = result.get("nextPageToken")
+
+        if not token:
+
+            if result.get("isLast") is False:
+                raise ProviderError(
+                    "Missing Jira board page token"
+                )
+
+            return
+
+        if token in seen_tokens:
+            raise ProviderError(
+                "Repeated Jira board page token"
+            )
+
+        seen_tokens.add(token)
+
+        params["nextPageToken"] = token
+
+    raise ProviderError(
+        "Jira board pagination limit reached"
+    )
 
 
 def collect_calendar(provider):

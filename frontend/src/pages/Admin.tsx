@@ -27,16 +27,28 @@ export type AdminSection =
   | 'sync'
   | 'access'
 
+const pageSize = 50
+
+async function getDirectory() {
+  const [orgs, teams, users, assignments] = await Promise.all([
+    getOrganisations(), getTeams(), getUsers(), getMemberships(),
+  ])
+  return { orgs, teams, users, assignments }
+}
+
 export default function Admin({
   section = 'users',
 }: {
   section?: AdminSection
 }) {
-// export default function Admin() {
-  const [orgs, setOrgs] = useState<Organisation[]>([])
-  const [teams, setTeams] = useState<Team[]>([])
-  const [users, setUsers] = useState<User[]>([])
-  const [assignments, setAssignments] = useState<TeamAssignment[]>([])
+  const [{ orgs, teams, users, assignments }, setDirectory] = useState<{
+    orgs: Organisation[]
+    teams: Team[]
+    users: User[]
+    assignments: TeamAssignment[]
+  }>({ orgs: [], teams: [], users: [], assignments: [] })
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(0)
 
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -50,22 +62,12 @@ export default function Admin({
     )
   }
 
-  async function loadData() {
-    const [o, t, u, m] = await Promise.all([
-      getOrganisations(),
-      getTeams(),
-      getUsers(),
-      getMemberships(),
-    ])
-
-    setOrgs(o)
-    setTeams(t)
-    setUsers(u)
-    setAssignments(m)
-  }
-
   useEffect(() => {
-    loadData().catch(showError)
+    let active = true
+    getDirectory()
+      .then(data => { if (active) setDirectory(data) })
+      .catch(err => { if (active) showError(err) })
+    return () => { active = false }
   }, [])
 
   async function runAction(action: () => Promise<void>) {
@@ -75,7 +77,7 @@ export default function Admin({
 
     try {
       await action()
-      await loadData()
+      setDirectory(await getDirectory())
       setMessage('Changes saved successfully')
     } catch (err) {
       showError(err)
@@ -146,6 +148,15 @@ export default function Admin({
       />
     )
   }
+  const query = search.trim().toLowerCase()
+  const filteredUsers = users.filter(user =>
+    user.name.toLowerCase().includes(query) || user.email.toLowerCase().includes(query)
+  )
+  const start = page * pageSize
+  const visibleUsers = filteredUsers.slice(start, start + pageSize)
+  const visibleIds = new Set(visibleUsers.map(user => user.id))
+  const visibleAssignments = assignments.filter(item => visibleIds.has(item.user_id))
+
   return (
     <div className="admin-panel">
       <h2>Administration</h2>
@@ -229,14 +240,29 @@ export default function Admin({
       </section>
 
       <section className="status-card">
-        <h3>Users</h3>
+        <h3>Users ({filteredUsers.length})</h3>
+        <div className="workspace-filters">
+          <input
+            type="search"
+            aria-label="Search users"
+            placeholder="Find by name or email"
+            value={search}
+            onChange={event => { setSearch(event.target.value); setPage(0) }}
+          />
+          <button disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
+          <span>Page {page + 1} of {Math.max(1, Math.ceil(filteredUsers.length / pageSize))}</span>
+          <button
+            disabled={start + pageSize >= filteredUsers.length}
+            onClick={() => setPage(page + 1)}
+          >Next</button>
+        </div>
 
-        {users.map(user => (
+        {visibleUsers.map(user => (
           <div className="user-row" key={user.id}>
             <div>
               <strong>{user.name}</strong>
               <p>{user.email}</p>
-              {assignments
+              {visibleAssignments
                 .filter(a => a.user_id === user.id)
                 .map(a => (
                   <p key={`${a.user_id}-${a.team_id}`}>
@@ -268,9 +294,9 @@ export default function Admin({
       </section>
 
       <section className="status-card">
-        <h3>Team assignments</h3>
+        <h3>Team assignments for these users</h3>
 
-        {assignments.map(item => (
+        {visibleAssignments.map(item => (
           <p key={`${item.user_id}-${item.team_id}`}>
             {item.name} — {
               orgs.find(o => o.id === item.organisation_id)?.name
@@ -278,13 +304,6 @@ export default function Admin({
           </p>
         ))}
       </section>
-      {/* <Integrations organisations={orgs} /> */}
-
-      {/* <AccessPanel
-        teams={teams}
-        users={users}
-        assignments={assignments}
-      /> */}
     </div>
   )
 }

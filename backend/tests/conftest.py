@@ -1,7 +1,10 @@
+import os
+
 import pytest
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -13,7 +16,27 @@ import app.api.auth as auth
 
 
 @pytest.fixture
-def client(monkeypatch):
+def test_database():
+    # Only opt into PostgreSQL on an explicitly configured local test database.
+    # It must be empty and migrated. Roll back each case, including API commits.
+    url = os.getenv("DATAHUB_TEST_DATABASE_URL")
+    if url:
+        target = make_url(url)
+        if (target.get_backend_name() != "postgresql"
+                or target.host not in {"localhost", "127.0.0.1"}
+                or target.database != "datahub_test"):
+            raise ValueError("Expected local PostgreSQL database datahub_test")
+        engine = create_engine(target)
+        try:
+            with engine.connect() as connection:
+                transaction = connection.begin()
+                try:
+                    yield connection
+                finally:
+                    transaction.rollback()
+        finally:
+            engine.dispose()
+        return
 
     engine = create_engine(
         "sqlite://",
@@ -27,7 +50,19 @@ def client(monkeypatch):
 
     Base.metadata.create_all(engine)
 
-    with Session(engine) as db:
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture
+def client(monkeypatch, test_database):
+
+    def session():
+        return Session(test_database, join_transaction_mode="create_savepoint")
+
+    with session() as db:
 
         db.add_all([
             Role(id="admin"),
@@ -55,7 +90,7 @@ def client(monkeypatch):
 
     def override_db():
 
-        with Session(engine) as db:
+        with session() as db:
             yield db
 
     def fake_google(credential):
@@ -88,5 +123,3 @@ def client(monkeypatch):
     finally:
 
         app.dependency_overrides.pop(get_db, None)
-
-        engine.dispose()

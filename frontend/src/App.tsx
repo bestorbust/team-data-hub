@@ -5,14 +5,15 @@ import Login from './pages/Login'
 import Admin from './pages/Admin'
 import type { AdminSection } from './pages/Admin'
 import Workspace from './pages/Workspace'
+import TeamInsights from './pages/TeamInsights'
 import { getGoogleConfig, getProfile, logout } from './api/auth'
 import type { Profile } from './types/auth'
+import type { Provider } from './types/integration'
 
 type Page =
   | 'overview'
-  | 'github'
-  | 'jira'
-  | 'calendar'
+  | 'insights'
+  | Provider
   | AdminSection
 
 export default function App() {
@@ -67,14 +68,8 @@ export default function App() {
     )
   }
 
-  const adminPages: Page[] = [
-    'users',
-    'integrations',
-    'sync',
-    'access',
-  ]
-
-  const isAdminPage = adminPages.includes(page)
+  const isWorkspace = page === 'overview' || page === 'github'
+    || page === 'jira' || page === 'calendar'
 
   return (
     <div className="app-layout">
@@ -88,6 +83,12 @@ export default function App() {
             onClick={() => setPage('overview')}
           >
             Overview
+          </button>
+          <button
+            className={page === 'insights' ? 'nav-active' : ''}
+            onClick={() => setPage('insights')}
+          >
+            Team Insights
           </button>
           <button
             className={page === 'github' ? 'nav-active' : ''}
@@ -145,10 +146,17 @@ export default function App() {
       <main className="app-content">
         {error && <p className="error">{error}</p>}
 
-        {isAdminPage && profile.platform_role === 'admin' ? (
-          <Admin section={page as AdminSection} />
-        ) : (
-          <Workspace profile={profile} />
+        {page === 'insights' ? (
+          <TeamInsights />
+        ) : isWorkspace ? (
+          <Workspace
+            key={page}
+            profile={profile}
+            provider={page === 'overview' ? '' : page}
+            onProviderChange={value => setPage(value || 'overview')}
+          />
+        ) : profile.platform_role === 'admin' && (
+          <Admin section={page} />
         )}
       </main>
     </div>

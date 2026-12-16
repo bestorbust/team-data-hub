@@ -11,24 +11,24 @@ export default function Home() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  async function checkHealth() {
+  const [refresh, setRefresh] = useState(0)
+
+  function checkHealth() {
     setLoading(true)
     setError('')
     setHealth(null)
 
-    try {
-      const data = await getHealth()
-      setHealth(data)
-    } catch {
-      setError('Unable to connect to the backend')
-    } finally {
-      setLoading(false)
-    }
+    setRefresh(n => n + 1)
   }
 
   useEffect(() => {
-    void checkHealth()
-  }, [])
+    let active = true
+    getHealth()
+      .then(data => { if (active) setHealth(data) })
+      .catch(() => { if (active) setError('Unable to connect to the backend') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [refresh])
 
   return (
     <main className="container">

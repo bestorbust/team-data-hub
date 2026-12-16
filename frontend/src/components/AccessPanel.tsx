@@ -29,6 +29,7 @@ export default function AccessPanel({
   const [config, setConfig] = useState<AccessConfig | null>(null)
   const [teamId, setTeamId] = useState('')
   const [sourceId, setSourceId] = useState('')
+  const [actor, setActor] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -74,13 +75,12 @@ export default function AccessPanel({
     r => r.organisation_id === team?.organisation_id
   ) || []
 
-  const allowedUsers = users.filter(user =>
-    assignments.some(
-      a =>
-        a.user_id === user.id &&
-        a.organisation_id === source?.organisation_id
-    )
+  const allowedIds = new Set(
+    assignments.filter(a => a.organisation_id === source?.organisation_id)
+      .map(a => a.user_id)
   )
+  const allowedUsers = users.filter(user => allowedIds.has(user.id))
+  const suggestions = config?.actors.filter(a => a.integration_id === source?.id) ?? []
 
   function submitResource(e: FormEvent<HTMLFormElement>) {
 
@@ -201,7 +201,7 @@ export default function AccessPanel({
         <select
           required
           value={sourceId}
-          onChange={e => setSourceId(e.target.value)}
+          onChange={e => { setSourceId(e.target.value); setActor('') }}
         >
           <option value="">Select integration</option>
 
@@ -224,27 +224,30 @@ export default function AccessPanel({
           ))}
         </select>
 
+        {suggestions.length > 0 && (
+          <select
+            aria-label="Observed provider identities"
+            value={suggestions.some(a => a.external_actor === actor) ? actor : ''}
+            onChange={e => setActor(e.target.value)}
+          >
+            <option value="">Choose from synced activity</option>
+            {suggestions.map(a => (
+              <option key={a.external_actor} value={a.external_actor}>
+                {a.label}{a.label !== a.external_actor && ' — ' + a.external_actor}
+              </option>
+            ))}
+          </select>
+        )}
         <input
           key={`actor-${sourceId}`}
           name="actor"
-          list="external-actors"
+          value={actor}
+          onChange={e => setActor(e.target.value)}
           placeholder="Provider username / account ID / email"
           maxLength={255}
           required
         />
 
-        <datalist id="external-actors">
-
-          {config?.actors
-            .filter(a => a.integration_id === Number(sourceId))
-            .map(a => (
-              <option
-                key={a.external_actor}
-                value={a.external_actor}
-              />
-            ))}
-
-        </datalist>
 
         <button disabled={busy || !allowedUsers.length}>
           Assign identity
@@ -252,6 +255,10 @@ export default function AccessPanel({
 
       </form>
 
+      <p>Confirm ownership before assigning an identity. A display name alone cannot verify a match.</p>
+      {source && !config?.mappings.some(m => m.integration_id === source.id) && (
+        <p>No team resources are assigned for this connection. Members need a team assignment and a matching identity.</p>
+      )}
       <h3>Existing identity mappings</h3>
 
       {config?.identities.map(identity => (
@@ -266,6 +273,7 @@ export default function AccessPanel({
             )?.provider}
             {' — '}
             {identity.external_actor}
+            {!identity.observed && <strong> · No matching synced activity</strong>}
           </span>
 
           <button

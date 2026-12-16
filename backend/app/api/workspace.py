@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, aliased
 from app.database import get_db
 from app.auth.security import get_current_user
 from app.services.access import accessible_records
+from app.services.insights import team_insights
 
 from app.models import (
     User,
@@ -15,6 +16,14 @@ from app.models import (
     Integration
 )
 
+from datetime import date
+
+from app.services.workspace_filters import (
+    apply_scope,
+    apply_filters,
+    activity_facets,
+    activity_summary
+)
 
 router = APIRouter(
     prefix="/api/workspace",
@@ -136,37 +145,159 @@ def workspace_options(
         ]
     }
 
-
-@router.get("/records")
-def list_records(
-    provider: str | None = None,
-    team_id: int | None = None,
-    organisation_id: int | None = None,
-    integration_id: int | None = None,
-    resource_key: str | None = None,
-    kind: str | None = None,
-    search: str = Query("", max_length=150),
-    offset: int = Query(0, ge=0),
-    limit: int = Query(25, ge=1, le=100),
+@router.get("/insights")
+def insights(
+    team_id: int = Query(..., ge=1),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    return team_insights(db, user, team_id)
 
-    query, resource = scoped_query(db, user, team_id)
 
-    filters = [
-        (Integration.provider, provider),
-        (Integration.organisation_id, organisation_id),
-        (Integration.id, integration_id),
-        (ProviderRecord.resource_key, resource_key),
-        (ProviderRecord.kind, kind)
-    ]
+@router.get("/facets")
+def workspace_facets(
 
-    for column, value in filters:
+    provider: str = Query(
+        ...,
+        pattern="^(github|jira|calendar)$"
+    ),
 
-        if value is not None:
-            query = query.where(column == value)
+    team_id: int | None = None,
 
+    organisation_id: int | None = None,
+
+    integration_id: int | None = None,
+
+    resource_key: str | None = None,
+
+    kind: str | None = None,
+
+    user: User = Depends(get_current_user),
+
+    db: Session = Depends(get_db)
+
+):
+
+    query, _ = scoped_query(
+        db,
+        user,
+        team_id
+    )
+
+    query = apply_scope(
+        query,
+        provider,
+        organisation_id,
+        integration_id,
+        resource_key,
+        kind
+    )
+
+    return activity_facets(
+        db,
+        query,
+        provider
+    )
+
+@router.get("/records")
+def list_records(
+
+    provider: str | None = None,
+
+    team_id: int | None = None,
+
+    organisation_id: int | None = None,
+
+    integration_id: int | None = None,
+
+    resource_key: str | None = None,
+
+    kind: str | None = None,
+
+    branch: str | None = Query(
+        None, max_length=255
+    ),
+
+    board: str | None = Query(
+        None, max_length=60
+    ),
+
+    status: str | None = Query(
+        None, max_length=150
+    ),
+
+    priority: str | None = Query(
+        None, max_length=150
+    ),
+
+    assignee: str | None = Query(
+        None, max_length=255
+    ),
+
+    date_from: date | None = None,
+
+    date_to: date | None = None,
+
+    upcoming: bool = False,
+
+    search: str = Query(
+        "", max_length=150
+    ),
+
+    offset: int = Query(
+        0, ge=0
+    ),
+
+    limit: int = Query(
+        25, ge=1, le=100
+    ),
+
+    user: User = Depends(get_current_user),
+
+    db: Session = Depends(get_db)
+
+):
+
+    # First check what the user is allowed to access
+    query, resource = scoped_query(
+        db,
+        user,
+        team_id
+    )
+
+    # Apply basic filters
+    query = apply_scope(
+        query,
+        provider,
+        organisation_id,
+        integration_id,
+        resource_key,
+        kind
+    )
+
+    # Apply advanced filters
+    query = apply_filters(
+        query,
+        db.get_bind().dialect.name,
+
+        branch=branch,
+
+        board=board,
+
+        status=status,
+
+        priority=priority,
+
+        assignee=assignee,
+
+        date_from=date_from,
+
+        date_to=date_to,
+
+        upcoming=upcoming
+    )
+
+    # Search
     if search.strip():
 
         query = query.where(
@@ -176,6 +307,7 @@ def list_records(
             )
         )
 
+    # Calculate activity counts
     scoped = query.with_only_columns(
         ProviderRecord.kind
     ).subquery()
@@ -189,13 +321,22 @@ def list_records(
         ).all()
     )
 
+    summary = activity_summary(
+        db,
+        query
+    )
+
+    # Apply pagination for the activity table
     rows = db.execute(
         query.add_columns(
             Organisation.name,
             resource.title
         )
         .order_by(
-            ProviderRecord.occurred_at.desc().nulls_last(),
+            ProviderRecord.occurred_at
+            .desc()
+            .nulls_last(),
+
             ProviderRecord.id.desc()
         )
         .offset(offset)
@@ -203,21 +344,38 @@ def list_records(
     ).all()
 
     return {
+
         "counts": counts,
+
+        "summary": summary,
+
         "total": sum(counts.values()),
+
         "has_more": len(rows) > limit,
 
         "items": [
+
             {
                 "id": record.id,
+
                 "integration_id": integration.id,
-                "organisation_id": integration.organisation_id,
+
+                "organisation_id":
+                    integration.organisation_id,
+
                 "organisation_name": org_name,
+
                 "provider": integration.provider,
+
                 "kind": record.kind,
+
                 "resource_key": record.resource_key,
-                "resource_name": resource_name or record.resource_key,
+
+                "resource_name":
+                    resource_name or record.resource_key,
+
                 "title": record.title,
+
                 "status": record.status,
 
                 "actor": (
@@ -227,12 +385,17 @@ def list_records(
                 ),
 
                 "occurred_at": record.occurred_at,
+
                 "external_url": record.external_url,
 
                 "details": {
+
                     key: record.details[key]
+
                     for key in (
+
                         "key",
+                        "status_category",
                         "priority",
                         "assignee",
                         "due_date",
@@ -248,6 +411,7 @@ def list_records(
                         "end",
                         "all_day"
                     )
+
                     if key in record.details
                 }
             }

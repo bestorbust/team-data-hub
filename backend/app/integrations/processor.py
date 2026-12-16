@@ -58,6 +58,7 @@ def normalise(raw, integration):
     elif raw.kind == "github_commit":
 
         commit = p["commit"]
+        signature = commit.get("author") or {}
 
         author = p.get("author") or {}
 
@@ -68,12 +69,10 @@ def normalise(raw, integration):
             title=commit["message"],
             actor=author.get("login"),
             external_url=p.get("html_url"),
-            occurred_at=parse_date(
-                commit["author"].get("date")
-            ),
+            occurred_at=parse_date(signature.get("date")),
             details={
                 "sha": p["sha"],
-                "author_name": commit["author"].get("name"),
+                "author_name": signature.get("name"),
                 "branches": [
                     raw.resource_key.split(":branch:", 1)[1]
                 ]
@@ -90,6 +89,10 @@ def normalise(raw, integration):
             occurred_at=parse_date(p.get("created_at")),
             details={
                 "number": p["number"],
+                "draft": p.get("draft", False),
+                "review_requested": bool(
+                    p.get("requested_reviewers") or p.get("requested_teams")
+                ),
                 "source_branch": p["head"]["ref"],
                 "target_branch": p["base"]["ref"],
                 "merged_at": p.get("merged_at")
@@ -112,17 +115,19 @@ def normalise(raw, integration):
         fields = p["fields"]
 
         assignee = fields.get("assignee") or {}
+        status = fields.get("status") or {}
 
         site = integration.configuration["account"]
 
         result.update(
             title=fields["summary"],
-            status=(fields.get("status") or {}).get("name"),
+            status=status.get("name"),
             actor=assignee.get("accountId"),
             external_url=f"{site}/browse/{p['key']}",
             occurred_at=parse_date(fields.get("created")),
             details={
                 "key": p["key"],
+                "status_category": (status.get("statusCategory") or {}).get("key"),
                 "priority": (
                     fields.get("priority") or {}
                 ).get("name"),
@@ -181,7 +186,25 @@ def process_records(raw_rows, integration):
 
     unique = {}
 
+    board_membership = {}
+
     for raw in raw_rows:
+
+        # Collect board-to-issue relationships
+        if raw.kind == "jira_board_issue":
+
+            key = (
+                raw.integration_id,
+                str(raw.external_id)
+            )
+
+            board_id = raw.resource_key.split(":", 1)[1]
+
+            board_membership.setdefault(
+                key, set()
+            ).add(board_id)
+
+            continue
 
         data = normalise(raw, integration)
 
@@ -191,6 +214,7 @@ def process_records(raw_rows, integration):
             data["external_id"]
         )
 
+        # Avoid duplicate GitHub commits
         if key in unique and data["kind"] == "github_commit":
 
             old = unique[key]["details"]["branches"]
@@ -202,6 +226,21 @@ def process_records(raw_rows, integration):
             )
 
         else:
+
             unique[key] = data
+
+    # Attach board IDs to existing Jira issues
+    for data in unique.values():
+
+        if data["kind"] == "jira_issue":
+
+            key = (
+                data["integration_id"],
+                str(data["external_id"])
+            )
+
+            data["details"]["board_ids"] = sorted(
+                board_membership.get(key, set())
+            )
 
     return list(unique.values())

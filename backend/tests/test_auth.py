@@ -2,7 +2,7 @@ from cryptography.fernet import Fernet
 
 from app.main import app
 from app.database import get_db
-from app.models import Integration
+from app.models import Integration, User, OrganisationMembership, TeamMembership
 
 import app.api.integrations as integrations
 
@@ -80,6 +80,56 @@ def test_logout(client):
     assert client.get(
         "/api/auth/me"
     ).status_code == 401
+
+
+def test_disabled_account_cannot_reuse_old_session_after_reactivation(client):
+    client.post("/api/auth/google", json={"credential": "member"})
+    user_id = client.get("/api/auth/me").json()["id"]
+    member_session = client.cookies["datahub_session"]
+    client.cookies.clear()
+    client.post("/api/auth/google", json={"credential": "admin"})
+    for active in (False, True):
+        response = client.patch(
+            f"/api/admin/users/{user_id}/status", json={"is_active": active}
+        )
+        assert response.status_code == 200
+    client.cookies.clear()
+    client.cookies.set("datahub_session", member_session)
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_admin_can_reach_users_and_memberships_after_first_100(client):
+    client.post("/api/auth/google", json={"credential": "admin"})
+    org_id = client.post("/api/admin/organisations", json={"name": "Demo"}).json()["id"]
+    team_id = client.post(
+        "/api/admin/teams", json={"name": "Team", "organisation_id": org_id}
+    ).json()["id"]
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        people = [User(name=f"User {i}", email=f"user{i}@example.org") for i in range(101)]
+        db.add_all(people)
+        db.flush()
+        db.add_all([
+            OrganisationMembership(user_id=user.id, organisation_id=org_id)
+            for user in people
+        ])
+        db.flush()
+        db.add_all([
+            TeamMembership(user_id=user.id, team_id=team_id, organisation_id=org_id, role_id="member")
+            for user in people
+        ])
+        db.commit()
+    finally:
+        generator.close()
+
+    users = client.get("/api/admin/users?offset=100&limit=10").json()
+    memberships = client.get("/api/admin/memberships?offset=100&limit=10").json()
+    assert len(users) == 3
+    assert len(memberships) == 1
+    assert users[-1]["id"] == memberships[0]["user_id"]
+    assert users[-1]["email"] == "user100@example.org"
+    assert client.get("/api/admin/users?limit=0").status_code == 422
 
 
 def test_missing_csrf_header(client):

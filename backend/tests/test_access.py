@@ -1,8 +1,11 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
+from sqlalchemy import select
 
 from app.main import app
 from app.database import get_db
-from app.models import Integration, ProviderRecord
+from app.models import Integration, ProviderRecord, TeamResourceAccess, ExternalIdentity
 
 
 @pytest.fixture
@@ -150,6 +153,9 @@ def demo_access(client):
     return {
         "teams": teams,
         "resources": resources,
+        "integrations": ids,
+        "admin": admin["id"],
+        "member": member,
         "orgs": orgs
     }
 
@@ -300,3 +306,273 @@ def test_manager_cannot_change_access(client, demo_access):
     )
 
     assert response.status_code == 403
+
+
+def test_branch_filters_and_summaries_obey_personal_access(client, demo_access):
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        for row in db.scalars(select(ProviderRecord).where(ProviderRecord.kind == "github_commit")):
+            row.details = {"branches": ["main", row.title]}
+        db.add(ProviderRecord(
+            integration_id=demo_access["integrations"][0],
+            kind="github_pr", resource_key="repo:1", external_id="1",
+            title="Release", actor="Member-Dev", status="open",
+            details={"source_branch": "release", "target_branch": "main"}
+        ))
+        db.commit()
+    finally:
+        generator.close()
+
+    login(client, "member")
+    facets = client.get("/api/workspace/facets?provider=github").json()
+    assert facets["branches"] == ["Org0-member-dev", "main", "release"]
+    assert titles(client, branch="release") == {"Release"}
+    assert titles(client, branch="Org0-another-dev") == set()
+    page = client.get("/api/workspace/records?branch=main&limit=1").json()
+    assert len(page["items"]) == 1 and page["has_more"]
+    assert page["counts"] == {"github_commit": 1, "github_pr": 1}
+    assert sum(s["count"] for s in page["summary"]["status_counts"]) == 2
+
+
+def test_jira_facets_board_scope_dates_and_completion(client, demo_access):
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        ids = []
+        for index, org_id in enumerate(demo_access["orgs"]):
+            integration = Integration(
+                organisation_id=org_id, provider="jira", external_key=f"site-{index}",
+                configuration={"account": f"site-{index}"}, created_by=demo_access["admin"]
+            )
+            db.add(integration)
+            db.flush()
+            ids.append(integration.id)
+            db.add(TeamResourceAccess(
+                organisation_id=org_id, integration_id=integration.id,
+                team_id=demo_access["teams"][index], resource_key="project:3"
+            ))
+            db.add(ProviderRecord(
+                integration_id=integration.id, kind="jira_board", resource_key="board:9",
+                external_id="9", title=f"Board {index}", details={}
+            ))
+            for day, category in enumerate(["done", "new", None], start=1):
+                db.add(ProviderRecord(
+                    integration_id=integration.id, kind="jira_issue", resource_key="project:3",
+                    external_id=str(day), title=f"Task {index}-{day}", status="Custom",
+                    occurred_at=datetime(2026, 1, day, 23, 59, 59, tzinfo=timezone.utc),
+                    actor=f"id-{index}", details={
+                        "assignee": f"Person {index}", "priority": f"P{index}",
+                        "status_category": category, "board_ids": ["9"] if day != 3 else []
+                    }
+                ))
+        db.commit()
+    finally:
+        generator.close()
+
+    board = f"{ids[0]}:9"
+    assert titles(client, board=board) == {"Task 0-1", "Task 0-2"}
+    login(client, "manager")
+    facets = client.get("/api/workspace/facets?provider=jira").json()
+    assert facets["boards"] == [{"label": "DataHub / Board 0", "value": board}]
+    assert facets["priorities"] == ["P0"]
+    assert facets["assignees"] == [{"label": "Person 0", "value": "id-0"}]
+    assert titles(client, board=f"{ids[1]}:9") == set()
+    assert titles(client, board=board, date_from="2026-01-02", date_to="2026-01-02",
+                  priority="P0", status="Custom", assignee="id-0") == {"Task 0-2"}
+    summary = client.get("/api/workspace/records?provider=jira&limit=1").json()["summary"]
+    assert summary["jira_done"] == 1
+    assert summary["jira_classified"] == 2
+    assert summary["daily_counts"][-1] == {"day": "2026-01-03", "count": 1}
+
+
+def test_calendar_attendee_access_and_upcoming_count(client, demo_access):
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        org_id = demo_access["orgs"][0]
+        integration = Integration(
+            organisation_id=org_id, provider="calendar", external_key="events",
+            configuration={"account": "events"}, created_by=demo_access["admin"]
+        )
+        db.add(integration)
+        db.flush()
+        db.add(TeamResourceAccess(
+            organisation_id=org_id, integration_id=integration.id,
+            team_id=demo_access["teams"][0], resource_key="calendar:events"
+        ))
+        db.add(ExternalIdentity(
+            organisation_id=org_id, integration_id=integration.id,
+            user_id=demo_access["member"], external_actor="member@example.org"
+        ))
+        for name, day, attendee in [
+            ("Yesterday", -1, "member"), ("Tomorrow", 1, "Member"), ("Other", 2, "other")
+        ]:
+            db.add(ProviderRecord(
+                integration_id=integration.id, kind="calendar_event", resource_key="calendar:events",
+                external_id=name, title=name, actor="organiser@example.org",
+                occurred_at=datetime.now(timezone.utc) + timedelta(days=day),
+                details={"attendees": [{"email": f"{attendee}@example.org"}]}
+            ))
+        db.commit()
+    finally:
+        generator.close()
+
+    login(client, "member")
+    response = client.get("/api/workspace/records?provider=calendar").json()
+    assert response["total"] == 2
+    assert response["summary"]["calendar_upcoming"] == 1
+    assert all("attendees" not in row["details"] for row in response["items"])
+    assert titles(client, upcoming=True) == {"Tomorrow"}
+
+
+@pytest.mark.parametrize("params", [
+    {"board": "not-a-board"}, {"board": "0:1"},
+    {"date_from": "2026-02-01", "date_to": "2026-01-01"}
+])
+def test_invalid_activity_filters(client, params):
+    login(client, "admin")
+    assert client.get("/api/workspace/records", params=params).status_code == 422
+
+
+@pytest.fixture
+def insight_team(demo_access):
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    now = datetime.now(timezone.utc)
+    org, team, github = (demo_access[k][0] for k in ("orgs", "teams", "integrations"))
+    try:
+        def add_source(provider, resource):
+            source = Integration(
+                provider=provider, organisation_id=org, configuration={"account": resource},
+                external_key=resource, status="synced", created_by=demo_access["admin"]
+            )
+            db.add(source)
+            db.flush()
+            db.add(TeamResourceAccess(
+                organisation_id=org, team_id=team, integration_id=source.id, resource_key=resource
+            ))
+            db.add(ExternalIdentity(
+                organisation_id=org, user_id=demo_access["member"],
+                integration_id=source.id, external_actor="member-dev"
+            ))
+            return source.id
+
+        jira = add_source("jira", "project:1")
+        calendar = add_source("calendar", "calendar:team")
+
+        def add(source, kind, title, days, details, status=None, actor="member-dev"):
+            db.add(ProviderRecord(
+                integration_id=source, resource_key={
+                    jira: "project:1", github: "repo:1", calendar: "calendar:team"
+                }[source],
+                kind=kind, external_id=title, title=title, status=status, actor=actor,
+                occurred_at=now + timedelta(days=days), details=details
+            ))
+
+        for index, (category, days) in enumerate([
+            ("indeterminate", -2), ("done", -2), ("new", 0), (None, -4)
+        ], 1):
+            add(jira, "jira_issue", f"Task {index}", -12, {
+                "key": f"BACK1-{index}", "status_category": category, "assignee": "Dev User",
+                "due_date": (now.date() + timedelta(days=days)).isoformat(),
+            }, "Custom status")
+        add(github, "github_commit", "Fix back1-1 and BACK1-1", -1, {})
+        add(github, "github_commit", "No link BACK1-10 or XBACK1-1", -1, {})
+        add(github, "github_pr", "Improve refresh", -8, {
+            "source_branch": "fix/BACK1-1-refresh", "review_requested": True
+        }, "open")
+        add(github, "github_pr", "Draft", -12, {"draft": True}, "open")
+        add(github, "github_pr", "Closed", -11, {}, "closed")
+        add(github, "github_pr", "New", -1, {}, "open")
+        add(github, "github_pr", "BACK1-1 manager only", -20, {}, "open", "someone-else")
+        add(calendar, "calendar_event", "Sprint BACK1-1", 1, {
+            "attendees": [{"email": "private@example.org"}]
+        })
+        add(calendar, "calendar_event", "Too late", 8, {})
+        add(calendar, "calendar_event", "Yesterday", -1, {})
+        add(calendar, "calendar_event", "Cancelled", 1, {}, "cancelled")
+        db.commit()
+        return team
+    finally:
+        generator.close()
+
+
+def test_insights_link_only_visible_records_and_apply_time_windows(client, insight_team):
+    login(client, "member")
+    response = client.get("/api/workspace/insights", params={"team_id": insight_team})
+    assert response.status_code == 200
+    assert "manager only" not in response.text and "private@example.org" not in response.text
+    data = response.json()
+    assert data["overdue"]["total"] == 1
+    issue = data["overdue"]["items"][0]
+    assert (issue["key"], issue["days"], issue["related_count"]) == ("BACK1-1", 2, 2)
+    assert data["unclassified"] == 1
+    assert data["pending"]["total"] == 1
+    assert data["pending"]["items"][0]["review_requested"] is True
+    assert data["linked"]["total"] == 2
+    assert data["meetings"]["total"] == 1
+    assert data["meetings"]["items"][0]["related"][0]["title"] == "Task 1"
+    assert data["linked"]["items"][0]["related_count"] == 1
+
+
+def test_insights_enforce_team_and_role_boundaries(client, insight_team, demo_access):
+    endpoint = "/api/workspace/insights"
+    assert client.get(endpoint).status_code == 422
+    for user in ["admin", "manager"]:
+        login(client, user)
+        report = client.get(endpoint, params={"team_id": insight_team}).json()
+        assert report["pending"]["total"] == 2
+        assert report["linked"]["total"] == 3
+        assert report["pending"]["items"][0]["review_requested"] is False
+    login(client, "outsider")
+    report = client.get(endpoint, params={"team_id": insight_team}).json()
+    assert report["sources"] == []
+    for section in ("pending", "overdue", "meetings", "linked"):
+        assert report[section] == {"total": 0, "items": []}
+    client.post("/api/auth/logout")
+    assert client.get(endpoint, params={"team_id": insight_team}).status_code == 401
+
+
+def test_insights_skip_ambiguous_issue_keys(client, insight_team, demo_access):
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        org = demo_access["orgs"][0]
+        second = Integration(
+            provider="jira", organisation_id=org, configuration={}, external_key="second",
+            status="synced", created_by=demo_access["admin"]
+        )
+        db.add(second)
+        db.flush()
+        db.add(TeamResourceAccess(
+            organisation_id=org, team_id=insight_team, integration_id=second.id,
+            resource_key="project:2"
+        ))
+        db.add(ProviderRecord(
+            integration_id=second.id, resource_key="project:2", kind="jira_issue",
+            external_id="second", title="Another issue", details={"key": "BACK1-1"}
+        ))
+        db.commit()
+    finally:
+        generator.close()
+    report = client.get("/api/workspace/insights", params={"team_id": insight_team}).json()
+    assert report["linked"]["total"] == 0
+    assert report["meetings"]["items"][0]["related"] == []
+    assert report["overdue"]["items"][0]["related"] == []
+
+
+def test_admin_suggestions_include_attendees_and_flag_unseen_identities(client, insight_team, demo_access):
+    source = demo_access["integrations"][0]
+    response = client.post("/api/admin/access/identities", json={
+        "integration_id": source, "user_id": demo_access["member"], "external_actor": "absent"
+    })
+    assert response.status_code == 201
+    info = client.get("/api/admin/access").json()
+    assert any(a["label"] == "Dev User" and a["external_actor"] == "member-dev"
+               for a in info["actors"])
+    assert any(a["external_actor"] == "private@example.org" for a in info["actors"])
+    observed = {i["external_actor"]: i["observed"] for i in info["identities"]}
+    assert observed["member-dev"] and not observed["absent"]
+    login(client, "manager")
+    assert client.get("/api/admin/access").status_code == 403

@@ -18,6 +18,7 @@ export interface WorkspaceRecord {
 }
 
 export interface WorkspaceOptions {
+
   organisations: {
     id: number
     name: string
@@ -39,37 +40,147 @@ export interface WorkspaceOptions {
   }[]
 }
 
-export interface WorkspaceResponse {
-  counts: Record<string, number>
-  total: number
-  has_more: boolean
-  items: WorkspaceRecord[]
-}
 
-export async function getWorkspaceOptions(teamId?: number) {
+// Basic filters
 
-  return (
-    await api.get<WorkspaceOptions>('/workspace/options', {
-      params: { team_id: teamId },
-    })
-  ).data
-}
+export interface WorkspaceScope {
 
-export async function getWorkspace(params: {
   provider?: string
   organisation_id?: number
   team_id?: number
   integration_id?: number
   resource_key?: string
   kind?: string
-  search: string
-  offset: number
-  limit: number
-}) {
+
+}
+
+
+// Dynamic dropdown values
+
+export interface WorkspaceFacets {
+
+  statuses: string[]
+
+  branches: string[]
+
+  boards: {
+    value: string
+    label: string
+  }[]
+
+  priorities: string[]
+
+  assignees: {
+    value: string
+    label: string
+  }[]
+
+}
+
+
+// Dashboard statistics
+
+export interface WorkspaceSummary {
+
+  status_counts: {
+    kind: string
+    status: string
+    count: number
+  }[]
+
+  jira_done: number
+
+  jira_classified: number
+
+  calendar_upcoming: number
+
+  daily_counts: {
+    day: string
+    count: number
+  }[]
+
+}
+
+
+// Complete API response
+
+export interface WorkspaceResponse {
+
+  counts: Record<string, number>
+
+  summary: WorkspaceSummary
+
+  total: number
+
+  has_more: boolean
+
+  items: WorkspaceRecord[]
+
+}
+
+
+// Organisation, team and resource options
+
+export async function getWorkspaceOptions(
+  teamId?: number
+) {
 
   return (
-    await api.get<WorkspaceResponse>('/workspace/records', {
-      params,
-    })
+    await api.get<WorkspaceOptions>(
+      '/workspace/options',
+      {
+        params: {
+          team_id: teamId,
+        },
+      }
+    )
   ).data
+
+}
+
+
+// Provider-specific filter options
+
+export async function getWorkspaceFacets(
+  params: WorkspaceScope
+) {
+
+  return (
+    await api.get<WorkspaceFacets>(
+      '/workspace/facets',
+      { params }
+    )
+  ).data
+
+}
+
+
+// Fetch filtered activity and summaries
+
+export async function getWorkspace(
+  params: WorkspaceScope & {
+
+    branch?: string
+    board?: string
+    status?: string
+    priority?: string
+    assignee?: string
+    date_from?: string
+    date_to?: string
+    upcoming?: boolean
+
+    search: string
+    offset: number
+    limit: number
+
+  }
+) {
+
+  return (
+    await api.get<WorkspaceResponse>(
+      '/workspace/records',
+      { params }
+    )
+  ).data
+
 }
