@@ -16,3 +16,10 @@
 infrastructure
 docs
 *.log
+
+# Documentation and submission materials
+docs/
+README.md
+frontend/AGENTS.md
+frontend/roadmap.md
+frontend/bun.lock

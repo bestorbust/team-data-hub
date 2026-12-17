@@ -87,15 +87,15 @@ class Deployment:
         gcloud("services", "enable", "iam.googleapis.com", "sts.googleapis.com", "iamcredentials.googleapis.com")
         number = gcloud("projects", "describe", project)["projectNumber"]
         pools = gcloud("iam", "workload-identity-pools", "list", "--location=global")
-        if not any(item["name"].endswith("/datahub-aws") for item in pools):
-            gcloud("iam", "workload-identity-pools", "create", "datahub-aws", "--location=global", "--display-name=DataHub AWS")
-        providers = gcloud("iam", "workload-identity-pools", "providers", "list", "--workload-identity-pool=datahub-aws", "--location=global")
+        if not any(item["name"].endswith("/datahub-aws-current") for item in pools):
+            gcloud("iam", "workload-identity-pools", "create", "datahub-aws-current", "--location=global", "--display-name=DataHub AWS")
+        providers = gcloud("iam", "workload-identity-pools", "providers", "list", "--workload-identity-pool=datahub-aws-current", "--location=global")
         if not any(item["name"].endswith("/lambda") for item in providers):
-            gcloud("iam", "workload-identity-pools", "providers", "create-aws", "lambda", "--location=global", "--workload-identity-pool=datahub-aws", "--account-id=" + self.account,
+            gcloud("iam", "workload-identity-pools", "providers", "create-aws", "lambda", "--location=global", "--workload-identity-pool=datahub-aws-current", "--account-id=" + self.account,
                    "--attribute-condition=assertion.arn.startsWith('arn:aws:sts::" + self.account + ":assumed-role/" + self.role_name + "/')")
-        member = f"principalSet://iam.googleapis.com/projects/{number}/locations/global/workloadIdentityPools/datahub-aws/attribute.aws_role/arn:aws:sts::{self.account}:assumed-role/{self.role_name}"
+        member = f"principalSet://iam.googleapis.com/projects/{number}/locations/global/workloadIdentityPools/datahub-aws-current/attribute.aws_role/arn:aws:sts::{self.account}:assumed-role/{self.role_name}"
         gcloud("iam", "service-accounts", "add-iam-policy-binding", service_account, "--role=roles/iam.workloadIdentityUser", "--member=" + member)
-        audience = f"//iam.googleapis.com/projects/{number}/locations/global/workloadIdentityPools/datahub-aws/providers/lambda"
+        audience = f"//iam.googleapis.com/projects/{number}/locations/global/workloadIdentityPools/datahub-aws-current/providers/lambda"
         self.aws("ssm", "put-parameter", "--name", "/datahub/google-audience", "--type", "String", "--value", audience, "--overwrite")
         print("Calendar federation configured for " + self.role_name)
 

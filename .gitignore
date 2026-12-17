@@ -40,3 +40,11 @@ Thumbs.db
 
 gha-creds-*.json
 backend/static/
+
+# Local documentation and submission materials
+/docs/
+/frontend/AGENTS.md
+/frontend/roadmap.md
+
+# Unused alternative package manager lockfile
+/frontend/bun.lock

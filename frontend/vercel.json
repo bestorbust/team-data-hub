@@ -7,7 +7,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://pbbm7nmbvgfmn424w76lhf63ii0gdpsg.lambda-url.ap-southeast-2.on.aws/api/:path*"
+      "destination": "https://vs5mavqa35uhknyaehf26a222y0xuitz.lambda-url.ap-southeast-2.on.aws/api/:path*"
     },
     {
       "source": "/(.*)",
