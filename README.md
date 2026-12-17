@@ -2,6 +2,9 @@
 
 A multi-tenant workplace data integration platform.
 
+[Open DataHub](https://team-data-hub.vercel.app/). Sign in with an invited Google
+account. Your administrator assigns your organisation, teams and role.
+
 ## Overview
 
 DataHub collects, processes and presents authorised
