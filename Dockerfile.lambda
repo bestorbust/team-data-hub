@@ -1,0 +1,11 @@
+FROM public.ecr.aws/lambda/python:3.12
+
+ENV PYTHONDONTWRITEBYTECODE=1
+COPY backend/requirements.txt backend/requirements-lambda.txt ./
+RUN pip install --no-cache-dir -r requirements-lambda.txt
+COPY backend/app ./app
+COPY backend/scripts ./scripts
+COPY backend/migrations ./migrations
+COPY backend/alembic.ini ./alembic.ini
+
+CMD ["app.entrypoints.lambda_api.handler"]

@@ -70,6 +70,33 @@ jobs:
       - name: Dependency security scan
         run: npm audit --audit-level=high
 
+  deploy_lambda:
+    name: Release DataHub to AWS Lambda
+    needs: [backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: datahub-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::163543821889:role/datahubGitHubDeployRole
+          aws-region: ap-southeast-2
+      - name: Publish and release the verified application
+        run: |
+          python infrastructure/aws_lambda.py publish --profile "" --tag "$GITHUB_SHA"
+          python infrastructure/aws_lambda.py update_code --profile "" --tag "$GITHUB_SHA"
+
   deploy:
     name: Release DataHub to Cloud Run
     needs: [backend, frontend]

@@ -138,6 +138,47 @@ and HTTP errors. It has not been run for this change.
 
 GitHub Actions runs tests, dependency audits, lint and the frontend build on
 pushes and pull requests. The Dockerfile packages the frontend and API together.
-The worker runs separately using the same image. The [Cloud Run guide](docs/operations.md)
-covers setup, deployment, safety checks and troubleshooting. Production releases
-are opt-in. A live deployment has not yet been verified.
+The worker runs separately using the same image. AWS releases run after
+successful CI checks on main. The [Cloud Run guide](docs/operations.md)
+documents the optional GCP deployment path.
+
+## AWS and Vercel
+
+Deploy `frontend` as a Vite project on Vercel. Its `vercel.json` forwards `/api`
+to the Lambda backend, keeping sign-in and session cookies on the same domain.
+Add the production Vercel URL to the Google OAuth client's allowed JavaScript
+origins. API responses are excluded from browser and CDN caching.
+
+`Dockerfile.lambda` builds one backend image for two functions. The API uses
+256 MB and a 30-second timeout. The worker uses 512 MB and a five-minute timeout.
+EventBridge checks the sync queue every five minutes, and provider refreshes
+become due every 30 minutes. Each worker invocation processes at most eight jobs.
+Long jobs use the existing locks and recovery mechanism.
+
+Neon remains the database. Runtime settings come from the existing backend
+configuration and are encrypted in Lambda. Calendar uses temporary AWS
+credentials and Google Workload Identity Federation. No Google private key is
+required. Deployment does not change the database schema.
+
+`infrastructure/aws_lambda.py` handles initial setup, image publishing, functions,
+the schedule and budget alerts. GitHub Actions can publish images and update
+the two functions after tests pass on main. Its role is restricted to this
+repository, branch and deployment resources. Vercel deploys frontend pushes
+through its Git integration.
+
+This setup targets assessment traffic below INR100 per month using AWS's free
+allowances and the account's available credits. There is no fixed-price guarantee.
+Logs expire after three days, and the registry keeps two images. A US$0.75 monthly
+budget sends alerts at 50%, 80% and 100%; it does not stop spending. Check credits
+and usage in AWS Billing before extending the deployment. The current account
+allows 10 concurrent Lambda executions and does not allow smaller per-function
+reservations. To pause usage, disable the schedule and set both functions'
+reserved concurrency to zero. Image storage remains until its repository is removed.
+
+Application and database checks are available at `/api/health` and
+`/api/health/db`. Worker logs are in `/aws/lambda/datahub-sync`, and API logs are
+in `/aws/lambda/datahub-api`. Check the application's sync history for provider
+failures. The first cloud worker run completed five GitHub, Jira and Calendar
+syncs with no failures. Three initial database-health requests took 1.6–2.2
+seconds from the developer's machine, including network latency. A separate
+load test is needed to measure capacity for 3,000 users.

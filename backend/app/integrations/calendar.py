@@ -7,6 +7,7 @@ from google.auth.transport.requests import Request
 from google.auth.exceptions import GoogleAuthError
 
 from app.integrations.base import BaseProvider, ProviderError
+from app.integrations.aws_google_auth import workload_credentials
 
 
 class CalendarProvider(BaseProvider):
@@ -23,11 +24,13 @@ class CalendarProvider(BaseProvider):
             )
 
         try:
-            source_credentials, _ = google.auth.default(
-                scopes=[
-                    "https://www.googleapis.com/auth/cloud-platform"
-                ]
-            )
+            audience = os.getenv("GOOGLE_WORKLOAD_IDENTITY_AUDIENCE")
+            if audience:
+                source_credentials = workload_credentials(audience)
+            else:
+                source_credentials, _ = google.auth.default(
+                    scopes=["https://www.googleapis.com/auth/cloud-platform"]
+                )
 
             credentials = impersonated_credentials.Credentials(
                 source_credentials=source_credentials,

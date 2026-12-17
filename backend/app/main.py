@@ -30,6 +30,16 @@ app = FastAPI(
 STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
 
 
+@app.middleware("http")
+async def prevent_api_caching(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["CDN-Cache-Control"] = "no-store"
+        response.headers["Vercel-CDN-Cache-Control"] = "no-store"
+    return response
+
+
 @app.get("/api/health", tags=["Health"])
 def health_check():
     return {
