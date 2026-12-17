@@ -1,15 +1,15 @@
-import { useEffect, useState } from 'react'
-import { isAxiosError } from 'axios'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import AppShell from './components/AppShell'
 import type { Page } from './components/AppShell'
 import ViewState from './components/ViewState'
 
 import Login from './pages/Login'
-import Admin from './pages/Admin'
-import Workspace from './pages/Workspace'
-import TeamInsights from './pages/TeamInsights'
-import { getGoogleConfig, getProfile, logout } from './api/auth'
+import { initialiseSession, logout } from './api/auth'
 import type { Profile } from './types/auth'
+
+const Admin = lazy(() => import('./pages/Admin'))
+const Workspace = lazy(() => import('./pages/Workspace'))
+const TeamInsights = lazy(() => import('./pages/TeamInsights'))
 
 export default function App() {
   const [page, setPage] = useState<Page>('overview')
@@ -19,25 +19,24 @@ export default function App() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    async function initialise() {
-      try {
-        setClientId(await getGoogleConfig())
-
-        try {
-          setProfile(await getProfile())
-        } catch (err) {
-          if (!isAxiosError(err) || err.response?.status !== 401) {
-            throw err
-          }
+    let active = true
+    initialiseSession()
+      .then(({ clientId, profile }) => {
+        if (active) {
+          setClientId(clientId)
+          setProfile(profile)
         }
-      } catch {
-        setError('Unable to initialise DataHub')
-      } finally {
-        setLoading(false)
-      }
+      })
+      .catch(() => {
+        if (active)
+          setError('Unable to connect to DataHub. Please reload to retry.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
     }
-
-    void initialise()
   }, [])
 
   async function handleLogout() {
@@ -90,18 +89,20 @@ export default function App() {
     >
       {error && <p className="error">{error}</p>}
 
-      {page === 'insights' ? (
-        <TeamInsights />
-      ) : isWorkspace ? (
-        <Workspace
-          key={page}
-          profile={profile}
-          provider={page === 'overview' ? '' : page}
-          onProviderChange={(value) => setPage(value || 'overview')}
-        />
-      ) : (
-        profile.platform_role === 'admin' && <Admin section={page} />
-      )}
+      <Suspense fallback={<ViewState kind="loading" title="Opening view" />}>
+        {page === 'insights' ? (
+          <TeamInsights />
+        ) : isWorkspace ? (
+          <Workspace
+            key={page}
+            profile={profile}
+            provider={page === 'overview' ? '' : page}
+            onProviderChange={(value) => setPage(value || 'overview')}
+          />
+        ) : (
+          profile.platform_role === 'admin' && <Admin section={page} />
+        )}
+      </Suspense>
     </AppShell>
   )
 }

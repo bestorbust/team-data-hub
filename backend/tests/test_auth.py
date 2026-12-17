@@ -273,3 +273,41 @@ def test_provider_site_has_independent_connections_per_organisation(client, monk
     assert client.delete("/api/admin/integrations/" + str(sources[0]["id"])).status_code == 200
     remaining = client.get("/api/admin/integrations").json()
     assert next(s for s in remaining if s["id"] == sources[1]["id"])["is_active"]
+
+
+def test_login_returns_same_profile_as_session_endpoint(client):
+    response = client.post("/api/auth/google", json={"credential": "admin"})
+    assert response.status_code == 200
+    assert response.json()["profile"] == client.get("/api/auth/me").json()
+    assert "httponly" in response.headers["set-cookie"].lower()
+    assert response.json()["profile"]["platform_role"] == "admin"
+
+
+def test_google_transport_failure_is_retryable(monkeypatch):
+    from fastapi import HTTPException
+    from google.auth.exceptions import TransportError
+    import pytest
+    from app.api.auth import verify_google_token
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "client")
+    def unavailable(*args, **kwargs):
+        raise TransportError("unavailable")
+    monkeypatch.setattr("app.api.auth.id_token.verify_oauth2_token", unavailable)
+    with pytest.raises(HTTPException) as error:
+        verify_google_token("credential")
+    assert error.value.status_code == 503
+
+
+def test_google_transport_reuses_session_and_bounds_timeout(monkeypatch):
+    from app.auth import google_transport
+    from threading import local
+    monkeypatch.setattr(google_transport, "_transport", local())
+    calls = []
+    sessions = []
+    def transport(session):
+        sessions.append(session)
+        return lambda **kwargs: calls.append(kwargs)
+    monkeypatch.setattr(google_transport.google_requests, "Request", transport)
+    for _ in range(2):
+        google_transport.google_request("https://www.googleapis.com/oauth2/v1/certs")
+    assert len(sessions) == 1
+    assert all(call["timeout"] == 5 for call in calls)

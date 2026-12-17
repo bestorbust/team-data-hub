@@ -1,5 +1,6 @@
 import api from './client'
 import type { Profile } from '../types/auth'
+import { isAxiosError } from 'axios'
 
 export async function getGoogleConfig() {
   const response = await api.get<{
@@ -10,7 +11,27 @@ export async function getGoogleConfig() {
 }
 
 export async function googleLogin(credential: string) {
-  await api.post('/auth/google', { credential })
+  const response = await api.post<{ profile?: Profile }>('/auth/google', {
+    credential,
+  })
+  // Keep compatibility while an older backend release is still running.
+  return response.data.profile ?? (await getProfile())
+}
+
+let startup: Promise<{ clientId: string; profile: Profile | null }> | undefined
+export function initialiseSession() {
+  startup ??= Promise.all([
+    getGoogleConfig(),
+    getProfile().catch((error) => {
+      if (isAxiosError(error) && error.response?.status === 401) return null
+      throw error
+    }),
+  ])
+    .then(([clientId, profile]) => ({ clientId, profile }))
+    .finally(() => {
+      startup = undefined
+    })
+  return startup
 }
 
 export async function getProfile() {

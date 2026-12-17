@@ -18,7 +18,6 @@ export interface WorkspaceRecord {
 }
 
 export interface WorkspaceOptions {
-
   organisations: {
     id: number
     name: string
@@ -40,20 +39,16 @@ export interface WorkspaceOptions {
   }[]
 }
 
-
 // Basic filters
 
 export interface WorkspaceScope {
-
   provider?: string
   organisation_id?: number
   team_id?: number
   integration_id?: number
   resource_key?: string
   kind?: string
-
 }
-
 
 // Dynamic dropdown values
 
@@ -75,14 +70,11 @@ export interface WorkspaceFacets {
     value: string
     label: string
   }[]
-
 }
-
 
 // Dashboard statistics
 
 export interface WorkspaceSummary {
-
   status_counts: {
     kind: string
     status: string
@@ -99,14 +91,11 @@ export interface WorkspaceSummary {
     day: string
     count: number
   }[]
-
 }
-
 
 // Complete API response
 
 export interface WorkspaceResponse {
-
   counts: Record<string, number>
 
   summary: WorkspaceSummary
@@ -116,51 +105,30 @@ export interface WorkspaceResponse {
   has_more: boolean
 
   items: WorkspaceRecord[]
-
 }
-
 
 // Organisation, team and resource options
 
-export async function getWorkspaceOptions(
-  teamId?: number
-) {
-
+export async function getWorkspaceOptions(teamId?: number) {
   return (
-    await api.get<WorkspaceOptions>(
-      '/workspace/options',
-      {
-        params: {
-          team_id: teamId,
-        },
-      }
-    )
+    await api.get<WorkspaceOptions>('/workspace/options', {
+      params: {
+        team_id: teamId,
+      },
+    })
   ).data
-
 }
-
 
 // Provider-specific filter options
 
-export async function getWorkspaceFacets(
-  params: WorkspaceScope
-) {
-
-  return (
-    await api.get<WorkspaceFacets>(
-      '/workspace/facets',
-      { params }
-    )
-  ).data
-
+export async function getWorkspaceFacets(params: WorkspaceScope) {
+  return (await api.get<WorkspaceFacets>('/workspace/facets', { params })).data
 }
-
 
 // Fetch filtered activity and summaries
 
 export async function getWorkspace(
   params: WorkspaceScope & {
-
     branch?: string
     board?: string
     status?: string
@@ -174,17 +142,12 @@ export async function getWorkspace(
     search: string
     offset: number
     limit: number
-
-  }
+  },
+  signal?: AbortSignal,
 ) {
-
   return (
-    await api.get<WorkspaceResponse>(
-      '/workspace/records',
-      { params }
-    )
+    await api.get<WorkspaceResponse>('/workspace/records', { params, signal })
   ).data
-
 }
 
 export type WorkspaceExportFilters = WorkspaceScope & {
@@ -203,7 +166,8 @@ export type WorkspaceExportFilters = WorkspaceScope & {
 export function getWorkspaceExportUrl(filters: WorkspaceExportFilters) {
   const params = new URLSearchParams()
   Object.entries(filters).forEach(([key, value]) => {
-    if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
+    if (value !== undefined && value !== null && value !== '')
+      params.set(key, String(value))
   })
   return '/api/workspace/records/export.csv?' + params.toString()
 }

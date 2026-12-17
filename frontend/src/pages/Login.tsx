@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google'
 import { isAxiosError } from 'axios'
 import {
@@ -13,7 +13,7 @@ import {
   SquareKanban,
 } from 'lucide-react'
 
-import { googleLogin, getProfile } from '../api/auth'
+import { googleLogin } from '../api/auth'
 import type { Profile } from '../types/auth'
 import '../styles/login.css'
 
@@ -25,26 +25,31 @@ interface Props {
 export default function Login({ clientId, onLogin }: Props) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const inFlight = useRef(false)
 
   async function handleLogin(credential?: string) {
+    if (inFlight.current) return
     if (!credential) {
       setError('Google did not return a credential')
       return
     }
 
+    inFlight.current = true
     setLoading(true)
     setError('')
 
     try {
-      await googleLogin(credential)
-      onLogin(await getProfile())
+      onLogin(await googleLogin(credential))
     } catch (err) {
       setError(
         isAxiosError(err)
-          ? err.response?.data?.detail || 'Sign-in failed'
+          ? typeof err.response?.data?.detail === 'string'
+            ? err.response.data.detail
+            : 'Sign-in could not finish. Please try again.'
           : 'Sign-in failed',
       )
     } finally {
+      inFlight.current = false
       setLoading(false)
     }
   }
@@ -130,13 +135,28 @@ export default function Login({ clientId, onLogin }: Props) {
           </p>
 
           {clientId ? (
-            <div className="login-action">
-              <GoogleOAuthProvider clientId={clientId}>
-                <GoogleLogin
-                  onSuccess={(result) => void handleLogin(result.credential)}
-                  onError={() => setError('Google Sign-In failed')}
-                />
-              </GoogleOAuthProvider>
+            <div className="login-action" aria-busy={loading}>
+              <div
+                inert={loading}
+                aria-disabled={loading}
+                style={
+                  loading ? { opacity: 0.5, pointerEvents: 'none' } : undefined
+                }
+              >
+                <GoogleOAuthProvider
+                  clientId={clientId}
+                  onScriptLoadError={() =>
+                    setError(
+                      'Google Sign-In could not load. Check your connection or browser site settings, then reload this page.',
+                    )
+                  }
+                >
+                  <GoogleLogin
+                    onSuccess={(result) => void handleLogin(result.credential)}
+                    onError={() => setError('Google Sign-In failed')}
+                  />
+                </GoogleOAuthProvider>
+              </div>
             </div>
           ) : (
             <p className="inline-alert" role="status">

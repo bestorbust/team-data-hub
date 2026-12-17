@@ -28,6 +28,7 @@ import ViewState from '../components/ViewState'
 import ActivityTable from '../components/ActivityTable'
 import ActivityDetails from '../components/ActivityDetails'
 import ActivitySummary from '../components/ActivitySummary'
+import useDebouncedValue from '../hooks/useDebouncedValue'
 import '../styles/workspace.css'
 import type { Profile } from '../types/auth'
 import type { Provider } from '../types/integration'
@@ -60,6 +61,7 @@ export default function Workspace({
   const [resource, setResource] = useState('')
   const [kind, setKind] = useState('')
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search)
   // Advanced filters
   const [branch, setBranch] = useState('')
   const [board, setBoard] = useState('')
@@ -155,6 +157,7 @@ export default function Workspace({
   // Fetch matching activity
   useEffect(() => {
     let active = true
+    const controller = new AbortController()
     async function load() {
       setLoading(true)
       setError('')
@@ -166,21 +169,24 @@ export default function Workspace({
         return
       }
       try {
-        const result = await getWorkspace({
-          ...scope,
-          branch: branch || undefined,
-          board: board || undefined,
-          status: status || undefined,
-          priority: priority || undefined,
-          assignee: assignee || undefined,
-          issue_type: issueType || undefined,
-          date_from: dateFrom || undefined,
-          date_to: dateTo || undefined,
-          upcoming: upcoming || undefined,
-          search,
-          offset: page * PAGE_SIZE,
-          limit: PAGE_SIZE,
-        })
+        const result = await getWorkspace(
+          {
+            ...scope,
+            branch: branch || undefined,
+            board: board || undefined,
+            status: status || undefined,
+            priority: priority || undefined,
+            assignee: assignee || undefined,
+            issue_type: issueType || undefined,
+            date_from: dateFrom || undefined,
+            date_to: dateTo || undefined,
+            upcoming: upcoming || undefined,
+            search: debouncedSearch,
+            offset: page * PAGE_SIZE,
+            limit: PAGE_SIZE,
+          },
+          controller.signal,
+        )
         if (active) {
           setData(result)
           setUpdatedAt(new Date())
@@ -195,11 +201,10 @@ export default function Workspace({
         }
       }
     }
-    // Avoid requests for every immediate keystroke
-    const timer = window.setTimeout(load, 300)
+    void load()
     return () => {
       active = false
-      window.clearTimeout(timer)
+      controller.abort()
     }
   }, [
     scope,
@@ -213,7 +218,7 @@ export default function Workspace({
     dateTo,
     upcoming,
     invalidDateRange,
-    search,
+    debouncedSearch,
     page,
     refresh,
   ])

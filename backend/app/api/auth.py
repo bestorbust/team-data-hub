@@ -1,8 +1,9 @@
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from google.auth.transport import requests as google_requests
+from google.auth.exceptions import TransportError
 from google.oauth2 import id_token
+from app.auth.google_transport import google_request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -34,11 +35,13 @@ def verify_google_token(credential: str):
     try:
         return id_token.verify_oauth2_token(
             credential,
-            google_requests.Request(),
+            google_request,
             client_id
         )
     except ValueError:
         raise HTTPException(401, "Invalid Google credential")
+    except TransportError:
+        raise HTTPException(503, "Google verification is temporarily unavailable. Please try again.")
 
 
 @router.get("/config")
@@ -100,9 +103,10 @@ def google_login(
         if old_session:
             db.delete(old_session)
 
+    profile = profile_data(user, db)
     create_session(db, user, response)
 
-    return {"message": "Login successful"}
+    return {"message": "Login successful", "profile": profile}
 
 
 @router.get("/me")
@@ -110,6 +114,10 @@ def get_profile(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    return profile_data(user, db)
+
+
+def profile_data(user: User, db: Session):
 
     memberships = db.execute(
         select(TeamMembership, Team)
