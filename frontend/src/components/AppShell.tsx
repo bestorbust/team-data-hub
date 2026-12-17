@@ -93,7 +93,7 @@ export default function AppShell({
     function close(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setOpen(false)
-        menuButton.current?.focus()
+        window.setTimeout(() => menuButton.current?.focus(), 0)
       }
       if (event.key === 'Tab') {
         const controls = Array.from(
