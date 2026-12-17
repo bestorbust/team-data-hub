@@ -1,6 +1,22 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isAxiosError } from 'axios'
+import {
+  Building2,
+  Cable,
+  Clock3,
+  Pencil,
+  PlugZap,
+  Plus,
+  Unplug,
+  Webhook,
+} from 'lucide-react'
+import PageHeader from '../components/PageHeader'
+import Field from '../components/Field'
+import ViewState from '../components/ViewState'
+import ProviderBadge from '../components/ProviderBadge'
+import StatusBadge from '../components/StatusBadge'
+import { dateTime } from '../utils/format'
 import SyncPanel from '../components/SyncPanel'
 import {
   getIntegrations,
@@ -23,70 +39,67 @@ interface Props {
   mode?: 'connections' | 'sync'
 }
 
-export default function Integrations({ organisations, mode = "connections" }: Props) {
-
+export default function Integrations({
+  organisations,
+  mode = 'connections',
+}: Props) {
+  const [loading, setLoading] = useState(true)
   const [provider, setProvider] = useState<Provider>('github')
   const [editing, setEditing] = useState<Integration>()
   const [items, setItems] = useState<Integration[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const [webhook, setWebhook] = useState<{ endpoint: string, secret: string, provider: Provider } | null>(null)
+  const [webhook, setWebhook] = useState<{
+    endpoint: string
+    secret: string
+    provider: Provider
+  } | null>(null)
 
   useEffect(() => {
+    let active = true
 
-  let active = true
+    async function refresh() {
+      try {
+        const data = await getIntegrations()
 
-  async function refresh() {
-
-    try {
-
-      const data = await getIntegrations()
-
-      if (active) setItems(data)
-
-    } catch {
-
-      if (active) setError('Unable to load integrations')
+        if (active) {
+          setItems(data)
+          setLoading(false)
+        }
+      } catch {
+        if (active) {
+          setError('Unable to load integrations')
+          setLoading(false)
+        }
+      }
     }
-  }
 
-  void refresh()
+    void refresh()
 
-  const timer = window.setInterval(refresh, 5000)
+    const timer = window.setInterval(refresh, 5000)
 
-  
+    return () => {
+      active = false
 
-  return () => {
-
-    active = false
-
-    window.clearInterval(timer)
-  }
-
-}, [])
+      window.clearInterval(timer)
+    }
+  }, [])
   async function runAction(action: () => Promise<unknown>) {
-
     setBusy(true)
     setError('')
     setMessage('')
 
     try {
-
       await action()
       setMessage('Operation successful')
-
     } catch (err) {
-
       setError(
-        isAxiosError(err) &&
-        typeof err.response?.data?.detail === 'string'
+        isAxiosError(err) && typeof err.response?.data?.detail === 'string'
           ? err.response.data.detail
-          : 'Integration operation failed'
+          : 'Integration operation failed',
       )
-
     } finally {
-
       try {
         setItems(await getIntegrations())
       } catch {
@@ -98,7 +111,6 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
   }
 
   function submit(e: FormEvent<HTMLFormElement>) {
-
     e.preventDefault()
 
     const form = e.currentTarget
@@ -121,7 +133,6 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
     if (provider === 'teams') payload.client_id = String(data.get('client_id'))
 
     void runAction(async () => {
-
       const result = await connectIntegration(payload)
 
       form.reset()
@@ -141,193 +152,328 @@ export default function Integrations({ organisations, mode = "connections" }: Pr
   }
 
   return (
-    <section className="status-card">
-
-      <h2>Provider Integrations</h2>
-
-      {error && <p className="error">{error}</p>}
-      {message && <p className="success">{message}</p>}
-
-      {editing && <p>Updating this connection. Enter the provider token again to verify access.</p>}
-      <form key={editing?.id || 'new'} onSubmit={submit}>
-
-        <select name="organisation_id" required defaultValue={editing?.organisation_id}>
-          <option value="">Select organisation</option>
-
-          {organisations.map(org => (
-            <option key={org.id} value={org.id}>
-              {org.name}
-            </option>
-          ))}
-        </select>
-
-        <select
-          value={provider}
-          onChange={e =>
-            setProvider(e.target.value as Provider)
-          }
-        >
-          <option value="github">GitHub</option>
-          <option value="jira">Jira</option>
-          <option value="calendar">Google Calendar</option>
-          <option value="slack">Slack</option>
-          <option value="teams">Microsoft Teams</option>
-        </select>
-
-        {provider === 'github' && (
-          <input
-            key="github-account"
-            name="account"
-            placeholder="GitHub organisation name"
-            defaultValue={editing?.configuration.account}
-            required
-          />
-        )}
-
-        {provider === 'jira' && (
-          <>
-            <input
-              name="account"
-              placeholder="https://example.atlassian.net"
-              defaultValue={editing?.configuration.account}
-              required
-            />
-
-            <input
-              name="email"
-              type="email"
-              placeholder="Jira account email"
-              defaultValue={editing?.configuration.email}
-              required
-            />
-
-            <input
-              name="cloud_id"
-              placeholder="Jira Cloud ID"
-              defaultValue={editing?.configuration.cloud_id}
-              required
-            />
-          </>
-        )}
-
-        {provider === 'calendar' && (
-          <input
-            key="calendar-account"
-            name="account"
-            placeholder="Shared Calendar ID"
-            defaultValue={editing?.configuration.account}
-            required
-          />
-        )}
-
-        {provider === 'slack' && (
-          <input name="account" placeholder="Slack workspace ID (T…)" defaultValue={editing?.configuration.account} required />
-        )}
-
-        {provider === 'teams' && <>
-          <input name="account" placeholder="Microsoft Entra tenant ID" defaultValue={editing?.configuration.account} required />
-          <input name="client_id" placeholder="Application (client) ID" defaultValue={editing?.configuration.client_id} required />
-        </>}
-
-        {provider !== 'calendar' && (
-          <input
-            name="token"
-            type="password"
-            autoComplete="off"
-            placeholder={provider === 'teams' ? 'Application client secret' : provider === 'slack' ? 'Slack bot token (xoxb-…)': 'Read-only API token'}
-            required
-          />
-        )}
-
-        <button disabled={busy || !organisations.length}>
-          {busy ? 'Processing...' : 'Connect / Update'}
-        </button>
-        {editing && <button type="button" onClick={() => setEditing(undefined)}>Cancel edit</button>}
-
-      </form>
-
-      <hr />
-
-      <h3>Connected Providers</h3>
-
-      {items.length === 0 && (
-        <p>No providers connected yet.</p>
+    <div className="admin-panel">
+      <PageHeader
+        eyebrow="ADMINISTRATION"
+        title="Integrations"
+        description="Connect the tools your team works in. Manage each connection and see when its data was last refreshed."
+      />
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
       )}
-
-      {items.map(item => (
-
-        <div className="user-row" key={item.id}>
-
+      {message && (
+        <p className="success" role="status">
+          {message}
+        </p>
+      )}
+      <section className="status-card" id="connection-form">
+        <div className="section-heading">
+          <span className="section-icon">
+            <PlugZap size={18} aria-hidden />
+          </span>
           <div>
-            <strong>{item.provider.toUpperCase()}</strong>
-            <button disabled={busy} onClick={() => { setEditing(item); setProvider(item.provider) }}>Edit connection</button>
-
-            <p>{item.configuration.account}</p>
-
+            <h3>{editing ? 'Update connection' : 'Connect a provider'}</h3>
             <p>
-              Organisation: {
-                organisations.find(
-                  o => o.id === item.organisation_id
-                )?.name
-              }
+              {editing
+                ? 'Enter the provider token again to verify this connection.'
+                : 'Start with GitHub, Jira or Google Calendar.'}
             </p>
-
-            <p>Status: {item.status}</p>
-
-            <small>
-              Last sync: {item.last_synced_at || 'Not synced'}
-            </small>
           </div>
-
-          {item.is_active && (
-            <div>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void runAction(() =>
-                    testIntegration(item.id)
-                  )
+        </div>
+        <form
+          className="form-grid"
+          key={editing?.id || 'new'}
+          onSubmit={submit}
+        >
+          <Field label="Organisation">
+            <select
+              name="organisation_id"
+              required
+              defaultValue={editing?.organisation_id}
+            >
+              <option value="">Choose an organisation</option>
+              {organisations.map((org) => (
+                <option key={org.id} value={org.id}>
+                  {org.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Provider">
+            <select
+              value={provider}
+              onChange={(e) => setProvider(e.target.value as Provider)}
+            >
+              <option value="github">GitHub</option>
+              <option value="jira">Jira</option>
+              <option value="calendar">Google Calendar</option>
+              <optgroup label="Optional providers">
+                <option value="slack">Slack</option>
+                <option value="teams">Microsoft Teams</option>
+              </optgroup>
+            </select>
+          </Field>
+          {provider === 'github' && (
+            <Field label="GitHub organisation">
+              <input
+                key="github-account"
+                name="account"
+                placeholder="organisation-name"
+                defaultValue={editing?.configuration.account}
+                required
+              />
+            </Field>
+          )}
+          {provider === 'jira' && (
+            <>
+              <Field label="Jira site">
+                <input
+                  name="account"
+                  type="url"
+                  placeholder="https://example.atlassian.net"
+                  defaultValue={editing?.configuration.account}
+                  required
+                />
+              </Field>
+              <Field label="Jira account email">
+                <input
+                  name="email"
+                  type="email"
+                  placeholder="name@company.com"
+                  defaultValue={editing?.configuration.email}
+                  required
+                />
+              </Field>
+              <Field label="Jira Cloud ID">
+                <input
+                  name="cloud_id"
+                  placeholder="Your site's Cloud ID"
+                  defaultValue={editing?.configuration.cloud_id}
+                  required
+                />
+              </Field>
+            </>
+          )}
+          {provider === 'calendar' && (
+            <Field
+              label="Shared Calendar ID"
+              hint="Use a calendar shared with the configured service account."
+            >
+              <input
+                key="calendar-account"
+                name="account"
+                placeholder="Calendar ID"
+                defaultValue={editing?.configuration.account}
+                required
+              />
+            </Field>
+          )}
+          {provider === 'slack' && (
+            <Field label="Slack workspace ID">
+              <input
+                name="account"
+                placeholder="T..."
+                defaultValue={editing?.configuration.account}
+                required
+              />
+            </Field>
+          )}
+          {provider === 'teams' && (
+            <>
+              <Field label="Microsoft Entra tenant ID">
+                <input
+                  name="account"
+                  placeholder="Tenant ID"
+                  defaultValue={editing?.configuration.account}
+                  required
+                />
+              </Field>
+              <Field label="Application client ID">
+                <input
+                  name="client_id"
+                  placeholder="Client ID"
+                  defaultValue={editing?.configuration.client_id}
+                  required
+                />
+              </Field>
+            </>
+          )}
+          {provider !== 'calendar' && (
+            <Field
+              label={provider === 'teams' ? 'Client secret' : 'API token'}
+              hint="Credentials are stored encrypted."
+            >
+              <input
+                name="token"
+                type="password"
+                autoComplete="off"
+                placeholder={
+                  provider === 'slack'
+                    ? 'Slack bot token'
+                    : 'Provider credential'
                 }
-              >
-                Test connection
-              </button>
-
-              {(item.provider === 'github' || item.provider === 'jira') && <button disabled={busy} onClick={() => void runAction(async () => {
-                setWebhook(await createIntegrationWebhookSecret(item.id))
-              })}>
-                Create webhook secret
-              </button>}
-
+                required
+              />
+            </Field>
+          )}
+          <div className="form-actions">
+            <button disabled={busy || !organisations.length}>
+              <Plus size={16} aria-hidden />
+              {busy
+                ? 'Connecting...'
+                : editing
+                  ? 'Update connection'
+                  : 'Connect provider'}
+            </button>
+            {editing && (
               <button
-                disabled={busy}
+                className="button-secondary"
+                type="button"
                 onClick={() => {
-                  if (window.confirm('Disconnect this provider?')) {
-                    void runAction(() =>
-                      disconnectIntegration(item.id)
-                    )
-                  }
+                  setEditing(undefined)
+                  setProvider('github')
                 }}
               >
-                Disconnect
+                Cancel
               </button>
-            </div>
-          )}
-
+            )}
+          </div>
+        </form>
+      </section>
+      <section>
+        <div className="section-heading">
+          <div>
+            <h3>
+              Provider connections{' '}
+              <span className="count-pill">{items.length}</span>
+            </h3>
+            <p>Each connection belongs to one organisation.</p>
+          </div>
         </div>
-      ))}
-
-      {webhook && <section className="status-card" role="status">
-        <h3>Webhook receiver credentials</h3>
-        <p>Copy this secret now. It is shown once. {webhook.provider === 'github'
-          ? 'Set it as the GitHub webhook secret. GitHub signatures are checked using X-Hub-Signature-256.'
-          : 'Set it in the Jira webhook configuration. Jira signatures are checked using X-Hub-Signature.'}</p>
-        <p>Endpoint: <code>{window.location.origin}{webhook.endpoint}</code></p>
-        <p>Secret: <code>{webhook.secret}</code></p>
-        <button onClick={() => setWebhook(null)}>Hide secret</button>
-      </section>}
-
-      {/* <SyncPanel integrations={items} /> */}
-
-    </section>
+        {loading ? (
+          <ViewState kind="loading" title="Loading provider connections" />
+        ) : items.length === 0 ? (
+          <ViewState title="Connect your first provider">
+            Use the form above to bring your team's work into DataHub.
+          </ViewState>
+        ) : (
+          <div className="integration-list">
+            {items.map((item) => (
+              <article className="integration-card" key={item.id}>
+                <div className="integration-identity">
+                  <span className="integration-logo">
+                    <ProviderBadge provider={item.provider} />
+                  </span>
+                  <StatusBadge
+                    status={item.is_active ? item.status : 'disconnected'}
+                  />
+                </div>
+                <div className="integration-account">
+                  <strong>{item.configuration.account}</strong>
+                  <p>
+                    <Building2 size={13} aria-hidden />
+                    {
+                      organisations.find((o) => o.id === item.organisation_id)
+                        ?.name
+                    }
+                  </p>
+                  <small>
+                    <Clock3 size={13} aria-hidden />
+                    Last sync {dateTime(item.last_synced_at)}
+                  </small>
+                </div>
+                <div className="integration-actions">
+                  <button
+                    className="button-secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      setEditing(item)
+                      setProvider(item.provider)
+                      document
+                        .getElementById('connection-form')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }}
+                  >
+                    <Pencil size={14} aria-hidden />
+                    Edit
+                  </button>
+                  {item.is_active && (
+                    <>
+                      <button
+                        className="button-secondary"
+                        disabled={busy}
+                        onClick={() =>
+                          void runAction(() => testIntegration(item.id))
+                        }
+                      >
+                        <Cable size={14} aria-hidden />
+                        Test
+                      </button>
+                      {(item.provider === 'github' ||
+                        item.provider === 'jira') && (
+                        <button
+                          className="button-secondary"
+                          disabled={busy}
+                          onClick={() =>
+                            void runAction(async () =>
+                              setWebhook(
+                                await createIntegrationWebhookSecret(item.id),
+                              ),
+                            )
+                          }
+                        >
+                          <Webhook size={14} aria-hidden />
+                          Webhook
+                        </button>
+                      )}
+                      <button
+                        className="button-danger-quiet"
+                        disabled={busy}
+                        onClick={() => {
+                          if (window.confirm('Disconnect this provider?'))
+                            void runAction(() => disconnectIntegration(item.id))
+                        }}
+                      >
+                        <Unplug size={14} aria-hidden />
+                        Disconnect
+                      </button>
+                    </>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+      {webhook && (
+        <section className="status-card webhook-card" role="status">
+          <h3>Webhook credentials</h3>
+          <p>
+            Copy the secret now. Use the endpoint and secret in your{' '}
+            {webhook.provider === 'github' ? 'GitHub' : 'Jira'} webhook
+            settings.
+          </p>
+          <Field label="Endpoint">
+            <input
+              readOnly
+              value={window.location.origin + webhook.endpoint}
+              onFocus={(e) => e.target.select()}
+            />
+          </Field>
+          <Field label="Secret">
+            <input
+              readOnly
+              value={webhook.secret}
+              onFocus={(e) => e.target.select()}
+            />
+          </Field>
+          <button className="button-secondary" onClick={() => setWebhook(null)}>
+            Hide secret
+          </button>
+        </section>
+      )}
+    </div>
   )
 }

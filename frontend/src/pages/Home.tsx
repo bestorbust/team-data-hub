@@ -5,8 +5,7 @@ import { getHealth } from '../api/health'
 import type { HealthResponse } from '../types/health'
 
 export default function Home() {
-  const [health, setHealth] =
-    useState<HealthResponse | null>(null)
+  const [health, setHealth] = useState<HealthResponse | null>(null)
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -18,16 +17,24 @@ export default function Home() {
     setError('')
     setHealth(null)
 
-    setRefresh(n => n + 1)
+    setRefresh((n) => n + 1)
   }
 
   useEffect(() => {
     let active = true
     getHealth()
-      .then(data => { if (active) setHealth(data) })
-      .catch(() => { if (active) setError('Unable to connect to the backend') })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
+      .then((data) => {
+        if (active) setHealth(data)
+      })
+      .catch(() => {
+        if (active) setError('Unable to connect to the backend')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
   }, [refresh])
 
   return (
@@ -37,9 +44,7 @@ export default function Home() {
 
         <h1>DataHub</h1>
 
-        <p>
-          Multi-tenant workplace data integration platform
-        </p>
+        <p>Multi-tenant workplace data integration platform</p>
       </header>
 
       <section className="status-card">
@@ -47,15 +52,11 @@ export default function Home() {
 
         {loading && <p>Checking connection...</p>}
 
-        {!loading && error && (
-          <p className="error">{error}</p>
-        )}
+        {!loading && error && <p className="error">{error}</p>}
 
         {!loading && health && (
           <>
-            <p className="success">
-              Backend connected
-            </p>
+            <p className="success">Backend connected</p>
 
             <p>Service: {health.service}</p>
             <p>Status: {health.status}</p>
@@ -63,10 +64,7 @@ export default function Home() {
           </>
         )}
 
-        <button
-          onClick={checkHealth}
-          disabled={loading}
-        >
+        <button onClick={checkHealth} disabled={loading}>
           <RefreshCw size={16} />
           Check connection
         </button>
