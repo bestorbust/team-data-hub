@@ -198,10 +198,12 @@ class Deployment:
             self.aws("iam", "create-open-id-connect-provider", "--url", "https://token.actions.githubusercontent.com", "--client-id-list", "sts.amazonaws.com")
         name = "datahubGitHubDeployRole"
         trust = {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Federated": provider}, "Action": "sts:AssumeRoleWithWebIdentity",
-                 "Condition": {"StringEquals": {"token.actions.githubusercontent.com:aud": "sts.amazonaws.com", "token.actions.githubusercontent.com:sub": "repo:bestorbust/team-data-hub:ref:refs/heads/main"}}}]}
+                 "Condition": {"StringEquals": {"token.actions.githubusercontent.com:aud": "sts.amazonaws.com", "token.actions.githubusercontent.com:sub": "repo:bestorbust@155546102/team-data-hub@1496490044:ref:refs/heads/main"}}}]}
         roles = self.aws("iam", "list-roles")["Roles"]
         if not any(item["RoleName"] == name for item in roles):
             self.aws("iam", "create-role", payload={"RoleName": name, "AssumeRolePolicyDocument": json.dumps(trust)})
+        else:
+            self.aws("iam", "update-assume-role-policy", payload={"RoleName": name, "PolicyDocument": json.dumps(trust)})
         policy = {"Version": "2012-10-17", "Statement": [
             {"Effect": "Allow", "Action": "ecr:GetAuthorizationToken", "Resource": "*"},
             {"Effect": "Allow", "Action": ["ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer", "ecr:BatchGetImage", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage"], "Resource": f"arn:aws:ecr:{self.region}:{self.account}:repository/datahub"},
