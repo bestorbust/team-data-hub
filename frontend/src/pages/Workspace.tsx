@@ -234,6 +234,15 @@ export default function Workspace({
         (!organisation || r.organisation_id === Number(organisation)) &&
         (!provider || r.provider === provider),
     ) || []
+  const selectedTeam = options?.teams.find((t) => t.id === Number(team))
+  const selectedOrganisation = options?.organisations.find(
+    (o) => o.id === Number(organisation),
+  )
+  const organisationLabel = selectedTeam?.organisation_name || selectedOrganisation?.name ||
+    options?.organisations.map((o) => o.name).join(', ') || 'Your organisation'
+  const teamLabel = selectedTeam?.name || (isAdmin
+    ? 'All authorised teams'
+    : teams.map((t) => t.name).join(', ') || 'No team assigned')
   // Dynamic page title
   const title =
     provider === 'jira'
@@ -374,14 +383,11 @@ export default function Workspace({
       <div className="workspace-context">
         <span>
           <Building2 size={15} aria-hidden />
-          {options?.organisations.map((o) => o.name).join(', ') ||
-            'Your organisation'}
+          {organisationLabel}
         </span>
         <span>
           <UsersRound size={15} aria-hidden />
-          {isAdmin
-            ? 'All authorised teams'
-            : profile.teams.map((t) => t.name).join(', ') || 'No team assigned'}
+          {teamLabel}
         </span>
         <span className="view-updated">
           <Clock3 size={14} aria-hidden />
@@ -489,9 +495,12 @@ export default function Workspace({
               </option>
               {resources.map((r) => {
                 const value = `${r.integration_id}:${r.resource_key}`
+                const organisationName = options?.organisations.find(
+                  (o) => o.id === r.organisation_id,
+                )?.name || 'Organisation'
                 return (
                   <option key={value} value={value}>
-                    {r.title}
+                    {organisationName} / {r.title}
                   </option>
                 )
               })}

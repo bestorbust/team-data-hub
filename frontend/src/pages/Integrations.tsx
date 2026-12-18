@@ -16,7 +16,8 @@ import Field from '../components/Field'
 import ViewState from '../components/ViewState'
 import ProviderBadge from '../components/ProviderBadge'
 import StatusBadge from '../components/StatusBadge'
-import { dateTime } from '../utils/format'
+import { dateTime, integrationLabel } from '../utils/format'
+import { getWorkspaceOptions, type WorkspaceOptions } from '../api/workspace'
 import SyncPanel from '../components/SyncPanel'
 import {
   getIntegrations,
@@ -47,6 +48,7 @@ export default function Integrations({
   const [provider, setProvider] = useState<Provider>('github')
   const [editing, setEditing] = useState<Integration>()
   const [items, setItems] = useState<Integration[]>([])
+  const [resources, setResources] = useState<WorkspaceOptions['resources']>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -55,6 +57,20 @@ export default function Integrations({
     secret: string
     provider: Provider
   } | null>(null)
+
+  useEffect(() => {
+    let active = true
+    getWorkspaceOptions()
+      .then((options) => {
+        if (active) setResources(options.resources)
+      })
+      .catch(() => {
+        // Connection identifiers remain available if display names cannot load.
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -146,7 +162,7 @@ export default function Integrations({
     return (
       <>
         {error && <p className="error">{error}</p>}
-        <SyncPanel integrations={items} />
+        <SyncPanel integrations={items} resources={resources} />
       </>
     )
   }
@@ -371,7 +387,9 @@ export default function Integrations({
                   />
                 </div>
                 <div className="integration-account">
-                  <strong>{item.configuration.account}</strong>
+                  <strong title={item.configuration.account}>
+                    {integrationLabel(item, resources)}
+                  </strong>
                   <p>
                     <Building2 size={13} aria-hidden />
                     {

@@ -537,6 +537,38 @@ def test_insights_enforce_team_and_role_boundaries(client, insight_team, demo_ac
     assert client.get(endpoint, params={"team_id": insight_team}).status_code == 401
 
 
+def test_insights_agenda_preserves_each_meeting_start_and_date_only_deadlines(client, insight_team):
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        calendar = db.scalar(select(ProviderRecord).where(
+            ProviderRecord.kind == "calendar_event",
+            ProviderRecord.title == "Sprint BACK1-1",
+        ))
+        db.add(ProviderRecord(
+            integration_id=calendar.integration_id,
+            resource_key=calendar.resource_key,
+            kind="calendar_event", external_id="Second meeting", title="Second meeting",
+            actor="member-dev", occurred_at=datetime.now(timezone.utc) + timedelta(days=2),
+            details={},
+        ))
+        db.commit()
+    finally:
+        generator.close()
+
+    login(client, "member")
+    report = client.get("/api/workspace/insights", params={"team_id": insight_team}).json()
+    starts = {item["id"]: item["occurred_at"] for item in report["meetings"]["items"]}
+    meetings = [item for item in report["agenda"]["items"] if item["category"] == "Meeting"]
+    assert len(meetings) == 2
+    assert len(set(starts.values())) == 2
+    for item in meetings:
+        assert item["agenda_date"] == starts[item["id"]]
+    deadlines = [item for item in report["agenda"]["items"] if item["category"] == "Task deadline"]
+    assert deadlines
+    assert all(len(item["agenda_date"]) == 10 for item in deadlines)
+
+
 def test_insights_skip_ambiguous_issue_keys(client, insight_team, demo_access):
     generator = app.dependency_overrides[get_db]()
     db = next(generator)

@@ -136,7 +136,7 @@ def team_insights(db, user, team_id, now=None):
     pending.reverse()
     meetings.reverse()
     agenda = [
-        {**public_item(row), "agenda_date": when, "category": "Meeting"}
+        {**public_item(row), "agenda_date": utc(row.occurred_at), "category": "Meeting"}
         for row, _matches in meetings
     ] + [
         {**public_item(row), "agenda_date": due, "category": "Task deadline"}

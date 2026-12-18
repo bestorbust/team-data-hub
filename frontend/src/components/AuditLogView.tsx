@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { History, Search } from 'lucide-react'
+import { History, RefreshCw, Search } from 'lucide-react'
 import { getAuditHistory, type AuditEntry } from '../api/admin'
 import { dateTime, formatValue } from '../utils/format'
 import PageHeader from './PageHeader'
@@ -10,6 +10,7 @@ export default function AuditLogView() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [search, setSearch] = useState('')
+  const [refresh, setRefresh] = useState(0)
   useEffect(() => {
     let active = true
     getAuditHistory(250)
@@ -25,7 +26,12 @@ export default function AuditLogView() {
     return () => {
       active = false
     }
-  }, [])
+  }, [refresh])
+  function retry() {
+    setLoading(true)
+    setError(false)
+    setRefresh((value) => value + 1)
+  }
   const filtered = rows.filter((row) =>
     `${row.action} ${row.entity_type} ${row.entity_id}`
       .toLowerCase()
@@ -37,6 +43,11 @@ export default function AuditLogView() {
         eyebrow="ADMINISTRATION"
         title="Audit history"
         description="A record of administrative changes, access assignments and account updates."
+        actions={
+          <button className="button-secondary" disabled={loading} onClick={retry}>
+            <RefreshCw size={16} aria-hidden /> Refresh history
+          </button>
+        }
       />
       <section className="status-card">
         <div className="directory-toolbar">
@@ -50,13 +61,19 @@ export default function AuditLogView() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
-          <span className="muted">Latest {rows.length} changes</span>
+          <span className="muted">
+            {loading ? 'Loading changes…' : error ? 'History unavailable' : `Latest ${rows.length} changes`}
+          </span>
         </div>
         {loading ? (
           <ViewState kind="loading" title="Loading audit history" />
         ) : error ? (
-          <ViewState kind="error" title="Unable to load audit history">
-            Reload the page to try again.
+          <ViewState
+            kind="error"
+            title="Unable to load audit history"
+            action={<button className="button-secondary" onClick={retry}>Try again</button>}
+          >
+            The request failed. Try again to reload this view.
           </ViewState>
         ) : !filtered.length ? (
           <ViewState title="No changes to show">

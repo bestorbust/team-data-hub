@@ -4,7 +4,8 @@ import PageHeader from './PageHeader'
 import ViewState from './ViewState'
 import ProviderBadge from './ProviderBadge'
 import StatusBadge from './StatusBadge'
-import { dateTime } from '../utils/format'
+import { dateTime, integrationLabel } from '../utils/format'
+import type { WorkspaceOptions } from '../api/workspace'
 import { isAxiosError } from 'axios'
 
 import { queueSync, getSyncHistory } from '../api/sync'
@@ -14,9 +15,10 @@ import type { Integration } from '../types/integration'
 
 interface Props {
   integrations: Integration[]
+  resources: WorkspaceOptions['resources']
 }
 
-export default function SyncPanel({ integrations }: Props) {
+export default function SyncPanel({ integrations, resources }: Props) {
   const [loading, setLoading] = useState(true)
   const [jobs, setJobs] = useState<SyncRun[]>([])
   const [busy, setBusy] = useState(false)
@@ -142,7 +144,9 @@ export default function SyncPanel({ integrations }: Props) {
               <article className="sync-card" key={item.id}>
                 <div className="sync-meta">
                   <ProviderBadge provider={item.provider} />
-                  <strong>{item.configuration.account}</strong>
+                  <strong title={item.configuration.account}>
+                    {integrationLabel(item, resources)}
+                  </strong>
                   <small>
                     Last successful sync {dateTime(item.last_synced_at)}
                   </small>

@@ -26,6 +26,7 @@ import Field from '../components/Field'
 import ViewState from '../components/ViewState'
 import ProviderBadge from '../components/ProviderBadge'
 import StatusBadge from '../components/StatusBadge'
+import { calendarDate } from '../utils/format'
 
 type Item = InsightItem
 type Insight = InsightResult
@@ -103,10 +104,15 @@ function Reference({ item }: { item: Item }) {
 
 function detail(panel: Panel, item: Insight) {
   const days = (item.days ?? 0) + (item.days === 1 ? ' day' : ' days')
-  if (panel === 'agenda')
-    return `${item.category || 'Agenda'} · ${timestamp(item.agenda_date || item.occurred_at)}`
+  if (panel === 'agenda') {
+    const when = item.agenda_date || item.occurred_at
+    const label = when && /^\d{4}-\d{2}-\d{2}$/.test(when)
+      ? calendarDate(when)
+      : timestamp(when)
+    return `${item.category || 'Agenda'} · ${label}`
+  }
   if (panel === 'overdue')
-    return days + ' overdue · Due ' + item.due + ' · ' + item.status
+    return days + ' overdue · Due ' + (item.due ? calendarDate(item.due) : 'Not available') + ' · ' + item.status
   if (panel === 'pending')
     return (
       'Open for ' + days + (item.review_requested ? ' · Review requested' : '')

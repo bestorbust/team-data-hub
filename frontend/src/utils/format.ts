@@ -1,4 +1,23 @@
-import type { WorkspaceRecord } from '../api/workspace'
+import type { WorkspaceOptions, WorkspaceRecord } from '../api/workspace'
+import type { Integration } from '../types/integration'
+
+export function calendarDate(value: string) {
+  const date = new Date(value + 'T00:00:00Z')
+  return Number.isNaN(date.getTime())
+    ? 'Not available'
+    : date.toLocaleDateString(undefined, {
+        year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC',
+      })
+}
+
+export function integrationLabel(item: Integration, resources: WorkspaceOptions['resources']) {
+  if (item.provider !== 'calendar') return item.configuration.account
+  const calendar = resources.find((resource) =>
+    resource.integration_id === item.id && resource.provider === 'calendar' &&
+    resource.resource_key === 'calendar:' + item.configuration.account,
+  )
+  return calendar?.title || item.configuration.account
+}
 
 export function dateTime(value: string | null | undefined) {
   if (!value) return 'Not available'
