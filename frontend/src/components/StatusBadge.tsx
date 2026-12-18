@@ -1,3 +1,4 @@
+
 import {
   CircleAlert,
   CircleCheck,
@@ -8,6 +9,7 @@ import {
 
 function toneFor(status: string) {
   const normalized = status.toLowerCase().replaceAll('_', ' ')
+
   if (
     [
       'success',
@@ -20,9 +22,11 @@ function toneFor(status: string) {
       'synced',
       'done',
       'merged',
+      'confirmed',
     ].includes(normalized)
   )
     return 'success'
+
   if (
     [
       'failed',
@@ -31,15 +35,27 @@ function toneFor(status: string) {
       'disabled',
       'inactive',
       'processing failed',
+      'closed',
+      'cancelled',
+      'canceled',
     ].includes(normalized)
   )
     return 'danger'
+
   if (
-    ['queued', 'running', 'pending', 'syncing', 'in progress'].includes(
-      normalized,
-    )
+    [
+      'queued',
+      'running',
+      'pending',
+      'syncing',
+      'in progress',
+      'open',
+      'todo',
+      'to do',
+    ].includes(normalized)
   )
     return 'warning'
+
   return 'neutral'
 }
 
@@ -51,14 +67,14 @@ export default function StatusBadge({
   label?: string
 }) {
   const tone = toneFor(status)
+
   const Icon =
     tone === 'success'
       ? CircleCheck
       : tone === 'danger'
         ? CircleAlert
         : tone === 'warning'
-          ? status.toLowerCase() === 'running' ||
-            status.toLowerCase() === 'syncing'
+          ? ['running', 'syncing'].includes(status.toLowerCase())
             ? LoaderCircle
             : Clock3
           : CircleHelp
