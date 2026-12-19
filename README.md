@@ -1,151 +1,154 @@
 # DataHub
 
-DataHub brings GitHub, Jira and Google Calendar activity into one workspace. We collect provider data, save the raw payloads, process them into common records and show each user the information they are allowed to see.
+DataHub is a multi-tenant workplace data integration platform that brings information from GitHub, Jira and Google Calendar into a single workspace.
 
-[Live application](https://team-data-hub.vercel.app/) · [GitHub repository](https://github.com/bestorbust/team-data-hub)
+I built DataHub to help people working across organisations and teams access relevant information without switching between multiple platforms.
 
-## Sign in and assessor access
+The application collects data from providers, stores raw and processed data separately, and displays information based on the user's role and permissions.
 
-DataHub uses Google Sign-In. There is no separate DataHub password or public signup.
+**Live Application:** https://team-data-hub.vercel.app/
 
-1. Share the Google email addresses you want to use with the project privately.
-2. I can create the accounts and assign their access **before the first sign-in**.
-3. Open the live application, select the invited Google account and check the role shown.
-4. Use separate accounts or browser profiles to compare Admin, Manager and Member views.
+**GitHub:** https://github.com/bestorbust/team-data-hub
 
-| Role | Access |
-| --- | --- |
-| Admin | Manages organisations, teams, users, connections, resources and identities. Sees collected activity across active integrations and audit history. |
-| Manager | Sees collected activity for resources assigned to their teams. Cannot administer the platform. |
-| Member | Sees personal matching activity within assigned team resources. Cannot administer the platform. |
+## 1. Sign-In and Access
 
-A Manager does not need a personal provider identity mapping. A Member needs both an assigned team resource and a confirmed provider identity. A person can have different roles in different teams.
+DataHub uses Google Sign-In. There is no separate password or public registration.
 
-## Features
+For assessment access, Google email addresses can be shared with me privately. I can invite the accounts and assign their roles before sign-in.
 
-- GitHub repositories, branches, commits and pull requests; Jira projects, boards and issues; shared Google calendars and events.
-- Separate raw and processed storage in one PostgreSQL database.
-- Overview and provider views, filters, activity details, status breakdowns and activity over time.
-- Backend access checks before returning records, totals, insights or exports.
-- Scheduled collection and processing, manually queued refreshes and sync history.
-- Selected administrative changes recorded in audit history.
+| Role | Permissions |
+|---|---|
+| Admin | Manage organisations, teams, users, integrations, resource assignments and identity mappings. View collected activity and audit history. |
+| Manager | View activity from resources assigned to their teams. |
+| Member | View their own activity within assigned team resources. |
 
-The dashboard reads stored snapshots. It does not contact every provider whenever a user opens a page. Permissions, collection windows and API limits mean this is not a complete archive of all provider history.
+A user can belong to multiple teams and have different roles in different teams.
 
-## Architecture
+Members need both a team resource assignment and a matching provider identity. Managers do not require a personal provider identity mapping.
+
+All permissions are checked in the backend before returning data.
+
+## 2. Features
+
+### Core Features
+
+- Google Sign-In and role-based access control.
+- Multiple organisations, teams and users.
+- GitHub repositories, branches, commits and pull requests.
+- Jira projects, boards and issues.
+- Google Calendar events.
+- Separate raw and processed data storage.
+- Automatic and manual provider synchronisation.
+- Provider-specific dashboards, filters, search and activity summaries.
+- Sync history and failure tracking.
+
+### Additional Features
+
+- **Team Insights:** Overdue Jira issues, long-open pull requests and upcoming meetings.
+- **Cross-provider linking:** Connects GitHub activity and meetings with Jira issues using issue keys.
+- **Unified Agenda:** Combines upcoming meetings and task deadlines.
+- **Workplace Assistant:** Answers common questions using authorised data and keyword-based rules without an external LLM.
+- **CSV Export:** Exports filtered and authorised records.
+- **Access Review:** Helps identify missing resource and identity mappings.
+- **Audit History:** Tracks selected administrative changes.
+- **Webhooks:** Supports GitHub and Jira callbacks to queue refreshes.
+- **Incremental Sync:** Collects changed data where supported to reduce unnecessary provider requests.
+
+The codebase also includes Slack and Microsoft Teams integration support. The three primary providers used for assessment are GitHub, Jira and Google Calendar.
+
+## 3. Technology Stack
+
+| Component | Technology |
+|---|---|
+| Frontend | React, TypeScript, Vite |
+| Backend | Python 3.12, FastAPI |
+| Database | PostgreSQL — Neon |
+| ORM | SQLAlchemy |
+| Database migrations | Alembic |
+| Authentication | Google Identity Services |
+| Cloud compute | AWS Lambda |
+| Container registry | Amazon ECR |
+| Scheduling | Amazon EventBridge |
+| Monitoring | Amazon CloudWatch |
+| Frontend hosting | Vercel |
+| CI/CD | GitHub Actions |
+| Containerisation | Docker |
+| Testing | Pytest |
+
+## 4. Architecture
 
 ```mermaid
 flowchart LR
-    Browser[React and TypeScript] --> Vercel[Vercel static frontend]
-    Vercel -->|/api rewrite| API[FastAPI on AWS Lambda]
-    API -->|Verify sign-in| Google[Google Identity]
+    User[User] --> Web[React Frontend - Vercel]
+    Web -->|API Requests| API[FastAPI - AWS Lambda]
+    API --> Google[Google Identity]
     API --> DB[(Neon PostgreSQL)]
-    Schedule[EventBridge every 5 minutes] --> Worker[Worker Lambda]
-    Worker --> Providers[GitHub / Jira / Calendar]
-    Worker -->|Raw and processed data| DB
-    CI[GitHub Actions tests and scans] --> ECR[ECR image]
+
+    Schedule[Amazon EventBridge] --> Worker[Lambda Sync Worker]
+    Worker --> GitHub[GitHub]
+    Worker --> Jira[Jira]
+    Worker --> Calendar[Google Calendar]
+    Worker --> DB
+
+    CI[GitHub Actions] --> ECR[Amazon ECR]
     ECR --> API
     ECR --> Worker
+
+    API --> Logs[CloudWatch]
+    Worker --> Logs
 ```
 
-React handles the screens. FastAPI handles authentication, administration and queries. The worker handles collection and processing. Neon is the managed database; Lambda is managed compute, so we do not maintain a virtual machine. Frontend and backend release separately. The `/api` rewrite keeps browser requests and session cookies on the frontend's origin.
+I separated the API and background worker so that users can access the dashboard without waiting for external provider requests.
 
-```text
-backend/
-  app/api/           Routes and request validation
-  app/auth/          Google verification and session helpers
-  app/integrations/  Provider clients, collector, processor and credentials
-  app/models/        Database tables and relationships
-  app/services/      Permissions, workspace, insights, assistant and audit
-  app/workers/       Scheduler, job queue, locks and recovery
-  app/entrypoints/   Lambda API and worker handlers
-  migrations/       Alembic schema migrations
-  scripts/          Seed, local worker and local load tests
-  tests/            Backend regression tests
-frontend/src/
-  api/              Backend request functions
-  types/            TypeScript data shapes
-  pages/            Main screens
-  components/       Reusable UI
-  styles/           Layout and page styles
-infrastructure/     AWS release/setup and optional GCP alternative
-.github/workflows/  Tests, scans and backend release pipeline
+The frontend communicates with FastAPI through the `/api` rewrite configured in Vercel. This also keeps session cookies and API requests on the same browser origin.
+
+The API and worker use the same backend codebase but run as separate Lambda functions.
+
+## 5. Data Collection and Processing
+
+The data pipeline has four stages:
+
+```mermaid
+flowchart LR
+    A[External Providers] --> B[Collection]
+    B --> C[(Raw Data)]
+    C --> D[Processing]
+    D --> E[(Processed Data)]
+    E --> F[Permission Checks]
+    F --> G[Web Dashboard]
 ```
 
-## How the project works
+1. The collector fetches data from provider APIs.
+2. Original API payloads are stored in `raw_provider_data`.
+3. The processor converts them into a common format.
+4. Processed records are stored in `provider_records`.
+5. The backend applies access permissions, filters and pagination.
+6. The frontend displays the authorised records.
 
-### Login
+Collection, storage, processing and presentation are separated so that they can be tested independently.
 
-The frontend sends Google's signed identity credential to the backend. The backend verifies it against DataHub's Google client ID and checks the invited, active account. It then creates a separate DataHub session, stores only the session token's hash and sets an HTTP-only cookie. Later requests check expiry, account status and permissions. Google proves identity; DataHub decides access. Unknown emails cannot sign themselves up.
+### Automatic Synchronisation
 
-Code: [auth API](backend/app/api/auth.py), [security helpers](backend/app/auth/security.py), [Login page](frontend/src/pages/Login.tsx).
+- EventBridge invokes the cloud worker every five minutes.
+- Integrations normally become eligible for automatic refresh every 30 minutes.
+- Incremental collection is used where supported.
+- Full reconciliation becomes due at least every 24 hours.
+- Admins can manually queue refreshes.
+- Database locks prevent overlapping syncs for the same integration.
+- Failed refreshes preserve the previous processed view.
 
-### Connect a provider
+## 6. Database Design
 
-An Admin selects an organisation, provider and connection details. The backend validates the fields, selects the provider class, checks access, encrypts any stored token and saves the connection. The separate Test action repeats the access check. Neither action collects the full activity snapshot.
+I chose PostgreSQL because DataHub contains related entities such as organisations, teams, users, integrations and permissions.
 
-| Provider | Required setup |
-| --- | --- |
-| GitHub | Organisation name and token with access to intended repositories |
-| Jira | Atlassian site URL, email, Cloud ID and API token with project/board access |
-| Calendar | Shared secondary Calendar ID; share it with the configured service account |
-
-Calendar uses service-account impersonation. AWS-to-Google workload identity supports temporary credentials without a stored Google private key. This is separate from a user's Google login. A successful provider check can still report no visible resources.
-
-Code: [integration API](backend/app/api/integrations.py), [registry](backend/app/integrations/registry.py), [provider clients](backend/app/integrations).
-
-### Collect, store and process
-
-The collector fetches API pages. Ingestion saves the original payloads in `raw_provider_data`. The processor extracts common fields into `provider_records`, with extra provider details stored as JSON.
-
-| Record | Title / actor / date |
-| --- | --- |
-| GitHub commit | Message / GitHub author login / author timestamp |
-| Jira issue | Summary / assignee account ID / creation time |
-| Calendar event | Summary / organiser email / event start |
-
-Processing also combines branches for duplicate GitHub commits and attaches Jira board relationships. Calendar attendance helps determine Member access, but attendee lists are not returned in workspace responses.
-
-The cloud worker wakes every **five minutes**. It normally queues integrations with no recently queued job within **30 minutes**, provided none is queued/running. The local automatic worker checks scheduling every minute. Manual refreshes and authenticated GitHub/Jira webhooks can queue work sooner.
-
-Routine refreshes use incremental changes where supported; a full reconciliation becomes due at least every 24 hours. Collection and processing use separate transactions. Failed collection rolls back a partial raw replacement. Failed processing rolls back the processed replacement, preserving the previous view. New raw data can be processed again without another fetch.
-
-One active queued/running job is allowed per integration. Workers claim jobs with row locks and use a PostgreSQL advisory lock to avoid overlapping syncs. Recovery marks abandoned running jobs failed after 60 minutes when their lock is no longer held; it does not automatically replay every failure.
-
-Code: [collector](backend/app/integrations/collector.py), [processor](backend/app/integrations/processor.py), [ingestion](backend/app/services/ingestion.py), [job queue](backend/app/workers/job_queue.py).
-
-### Assign access and show data
-
-After a successful sync, the Admin assigns resources to a team. For Members, the Admin also confirms and maps the actual provider identity. Observed identity suggestions are not automatically trusted or linked.
-
-The query first finds assigned team resources. Managers can see activity there; Members additionally need an identity match. Organisation and integration IDs remain part of these checks. Only then do filters, totals and pagination apply. Changing a team ID or hiding a menu is not the security boundary: the backend enforces permissions.
-
-Code: [permissions](backend/app/services/access.py), [workspace API](backend/app/api/workspace.py), [Workspace page](frontend/src/pages/Workspace.tsx).
-
-## Add-ons
-
-| Feature | How it helps |
-| --- | --- |
-| Cross-provider links | Exact Jira keys connect authorised GitHub changes, PR source branches and meetings to issues. Ambiguous keys are not linked. |
-| Team Insights | Highlights overdue issues with known incomplete status and non-draft PRs open at least seven days. |
-| Unified agenda | Combines upcoming meetings and near-term Jira deadlines in date order. Matching records are not required. |
-| Workplace assistant | Uses keyword rules or searches authorised titles/Jira keys. It is not an LLM. Find it in Team Insights → Ask your workspace. |
-| CSV export | Shares filtered authorised records and neutralises spreadsheet formulas; maximum 20,000 records per export. |
-| Access Review | Helps identify missing resource/identity mappings. The current review endpoint loads the review set; large directories need further optimisation. |
-| Audit history | Records selected Admin actions, who performed them and when; not every login or request. |
-
-Main files: [insights.py](backend/app/services/insights.py), [assistant.py](backend/app/services/assistant.py), [workspace_export.py](backend/app/services/workspace_export.py), [audit.py](backend/app/services/audit.py), [webhooks.py](backend/app/services/webhooks.py).
-
-## Database design
-
-PostgreSQL suits the related users, organisations, teams, connections and permissions. Foreign keys prevent invalid relationships, and transactions keep changes consistent. SQLAlchemy defines models and Alembic versions schema changes.
+PostgreSQL provides foreign keys, transactions, constraints and indexing, which help maintain data consistency and tenant separation.
 
 ```mermaid
 erDiagram
     USERS ||--o{ ORGANISATION_MEMBERSHIPS : joins
     ORGANISATIONS ||--o{ ORGANISATION_MEMBERSHIPS : contains
     ORGANISATIONS ||--o{ TEAMS : owns
-    ORGANISATION_MEMBERSHIPS ||--o{ TEAM_MEMBERSHIPS : permits
+    USERS ||--o{ TEAM_MEMBERSHIPS : joins
     TEAMS ||--o{ TEAM_MEMBERSHIPS : contains
     ROLES ||--o{ TEAM_MEMBERSHIPS : defines
     ORGANISATIONS ||--o{ INTEGRATIONS : owns
@@ -160,182 +163,427 @@ erDiagram
     USERS ||--o{ AUDIT_LOGS : acts
 ```
 
-Admin is a platform role on User. Manager/Member are team roles. Composite foreign keys keep resource and identity mappings within their organisation. Raw/processed records have unique integration/type/resource/external-ID keys.
+Composite foreign keys help prevent invalid cross-organisation assignments.
 
-Indexes cover record integration/resource/type, identity user/integration, team-resource lookup, sync status and audit organisation/time. For larger histories, measure query plans before adding an integration/event-time index. Extra indexes also increase write cost.
+### Indexing
 
-Example join and aggregate: stored activity totals by organisation/provider. This is an Admin reporting example, not the Member permission query.
+Indexes cover:
+
+- Provider integration, resource and record type.
+- User and external identity lookups.
+- Team resource assignments.
+- Sync job status.
+- Audit organisation and time.
+
+For larger datasets, I would measure query performance before adding indexes on integration and event time. Additional indexes improve reads but also increase storage and write costs.
+
+### Example SQL Query
+
+The following query joins and aggregates stored activity by organisation and provider. It is an Admin reporting example.
 
 ```sql
-SELECT o.id, o.name, i.provider, COUNT(*) AS activity_count
-FROM provider_records AS r
-JOIN integrations AS i ON i.id = r.integration_id
-JOIN organisations AS o ON o.id = i.organisation_id
+SELECT
+    o.name AS organisation,
+    i.provider,
+    COUNT(*) AS activity_count
+FROM provider_records r
+JOIN integrations i
+    ON r.integration_id = i.id
+JOIN organisations o
+    ON i.organisation_id = o.id
 WHERE i.is_active = TRUE
-  AND r.kind IN ('github_commit', 'github_pr', 'jira_issue', 'calendar_event')
+  AND r.kind IN (
+      'github_commit',
+      'github_pr',
+      'jira_issue',
+      'calendar_event'
+  )
 GROUP BY o.id, o.name, i.provider
-ORDER BY o.id, i.provider;
+ORDER BY o.name, i.provider;
 ```
 
-[Models](backend/app/models), [migrations](backend/migrations) and [seed](backend/scripts/seed.py) are included. Seed creates roles and the initial Admin idempotently; it does not create provider activity or assessor accounts. Use approved demo providers or the isolated synthetic load fixture for assessment data.
+Database models, migration scripts and the initial Admin seed script are included in the backend.
 
-## Run locally
+- [Database models](backend/app/models)
+- [Alembic migrations](backend/migrations)
+- [Seed script](backend/scripts/seed.py)
 
-Use Python 3.12, Node.js 22 or later and an empty PostgreSQL database. From the root, in PowerShell:
+The seed script creates roles and the initial Admin. Demo organisations, teams, users and provider activity are configured separately.
+
+## 7. Project Structure
+
+```text
+team-data-hub/
+├── backend/
+│   ├── app/
+│   │   ├── api/
+│   │   ├── auth/
+│   │   ├── integrations/
+│   │   ├── models/
+│   │   ├── services/
+│   │   ├── workers/
+│   │   └── entrypoints/
+│   ├── migrations/
+│   ├── scripts/
+│   └── tests/
+├── frontend/
+│   └── src/
+│       ├── api/
+│       ├── components/
+│       ├── pages/
+│       ├── styles/
+│       └── types/
+├── infrastructure/
+├── docs/
+├── .github/workflows/
+├── Dockerfile
+├── Dockerfile.lambda
+└── README.md
+```
+
+## 8. Run Locally
+
+### Prerequisites
+
+- Python 3.12
+- Node.js 22 or later
+- PostgreSQL
+- Google OAuth client
+- Provider credentials with required read permissions
+
+### Clone the Repository
 
 ```powershell
-Set-Location backend
+git clone https://github.com/bestorbust/team-data-hub.git
+cd team-data-hub
+```
+
+### Backend Setup
+
+```powershell
+cd backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
 
-Copy `backend/.env.example` to `backend/.env` **only if no configuration exists**, then fill these settings:
+Create a `.env` file using `backend/.env.example` as a reference.
 
-| Setting | Purpose |
-| --- | --- |
-| `DATABASE_URL` | Application PostgreSQL connection |
-| `DIRECT_DATABASE_URL` | Direct PostgreSQL connection for migrations/advisory locks |
-| `INITIAL_ADMIN_EMAIL` | Gmail/Workspace account to seed as Admin |
-| `GOOGLE_CLIENT_ID` | DataHub's Google web client ID |
-| `INTEGRATION_ENCRYPTION_KEY` | Stable Fernet key, same in API and worker |
-| `APP_ENV` | `development` for local HTTP; production uses secure cookies |
-| `CALENDAR_SERVICE_ACCOUNT_EMAIL` | Account with access to the shared calendar |
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Application database connection |
+| `DIRECT_DATABASE_URL` | Migrations and advisory locks |
+| `GOOGLE_CLIENT_ID` | Google Sign-In client ID |
+| `INITIAL_ADMIN_EMAIL` | Initial Admin account |
+| `INTEGRATION_ENCRYPTION_KEY` | Provider credential encryption |
+| `APP_ENV` | Set to `development` locally |
+| `CALENDAR_SERVICE_ACCOUNT_EMAIL` | Google Calendar access |
 
-Both database URLs can use the same local database. Add `http://localhost:5173` to the Google client's allowed origins. Calendar needs Google application credentials able to impersonate its service account; AWS federation uses `GOOGLE_WORKLOAD_IDENTITY_AUDIENCE` when configured.
+Configure `http://localhost:5173` as an allowed JavaScript origin in the Google OAuth client.
 
-In the backend terminal:
+Google Calendar also requires application credentials that can impersonate the configured service account.
+
+Apply migrations and create the initial Admin:
 
 ```powershell
 .\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m scripts.seed
+```
+
+Start the backend:
+
+```powershell
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
-In another terminal, from `frontend`:
+Backend: http://localhost:8000
+
+API documentation: http://localhost:8000/docs
+
+### Frontend Setup
+
+Open another terminal from the project root:
 
 ```powershell
+cd frontend
 npm ci
 npm run dev
 ```
 
-In a third terminal, from `backend`:
+Frontend: http://localhost:5173
+
+### Background Worker
+
+Open another terminal from the project root:
 
 ```powershell
+cd backend
 .\.venv\Scripts\python.exe -m scripts.sync_worker --watch --auto
 ```
 
-Open `http://localhost:5173`. Sign in as Admin, create an organisation/team, invite users, connect providers, queue a sync and assign resources/identities. Keep secrets in environment configuration, never in committed examples.
+### Initial Application Setup
 
-## Tests, scans and evaluation
+1. Sign in using the seeded Admin account.
+2. Create organisations and teams.
+3. Invite users and assign roles.
+4. Connect GitHub, Jira and Google Calendar.
+5. Queue provider synchronisation.
+6. Assign provider resources to teams.
+7. Map external identities for Members.
 
-From `backend`, run `python -m pytest -q`. Default fixtures use SQLite and simulated external services. PostgreSQL fixtures use `DATAHUB_TEST_DATABASE_URL`: point it only at a separate migrated database named `datahub_test`, never production. Tests are in [backend/tests](backend/tests).
+## 9. Testing and Evaluation
 
-From `frontend`, run `npm run lint` and `npm run build`. From the root, run `python -m unittest discover -s infrastructure` for deployment sequencing checks. Dependency checks use `pip-audit` and `npm audit --audit-level=high` in their respective environments.
+Backend tests cover authentication, role separation, tenant isolation, data collection, processing, synchronisation and deployment logic.
 
-Historical local results on the separate capacity revisions were 89 backend tests with default fixtures, and 86 with PostgreSQL fixtures on the preceding revision. They do not certify this current main checkout. Frontend lint/build and infrastructure checks were also recorded earlier. Infrastructure tests mock commands, not live provisioning. **Current main-checkout check, 19 December 2026: 75 backend tests passed with default fixtures**, with one Mangum event-loop deprecation warning. No fresh PostgreSQL suite, frontend build or cloud verification was run for this documentation update.
-
-The declared-dependency scan recorded zero known issues in 70 backend packages and none in frontend dependencies. A wider local tooling scan found issues outside declared project dependencies; the whole developer environment is not described as clean.
-
-### Evaluation cases
-
-These are observed regression/evaluation results, mostly controlled fixtures rather than a fresh live walkthrough.
-
-| Case | Expected | Observed |
-| --- | --- | --- |
-| Admin/Manager/Member across two organisations | Different scopes | 4, 2 and 1 fixture records |
-| Manager filters an unassigned team/organisation | No data | Zero rows |
-| Cross-organisation resource assignment | Reject | HTTP 403 |
-| Member branch filter with one-row page | Correct authorised totals | One commit and one PR counted; one displayed row |
-| Jira projects share a board | Avoid duplicate collection | Board listed once; associations retained |
-| Same board ID on different Jira sites | Keep data separate | Selected integration's issues only |
-| Jira issue near midnight UTC | Correct date filter | Matching UTC day returned |
-| Private/confidential/cancelled Calendar events | Skip in full collection | Only permitted event stored |
-| Member attends two of three meetings | Only matching events | Two returned; attendee list withheld |
-| Disable/re-enable user | Old session remains invalid | Previous session returned 401 |
-| Queue same integration twice | One active job | First 202, duplicate 409 |
-| Member requests audit history | Deny | HTTP 403 |
-| CSV contains formula-like title | Safe authorised output | Scope preserved; formula prefix neutralised |
-| Correct a Member identity | Recompute personal visibility | Only the newly mapped actor’s activity appeared |
-
-
-## Design for 3,000 users
-
-The requirement is an expected population of 3,000 people with usage assumptions. It does not explicitly require 3,000 requests arriving in the same instant.
-
-| Assumption | Value |
-| --- | --- |
-| Registered users | 3,000 |
-| Daily active users | 600, or 20% |
-| Working days/month | 22 |
-| Calls/active user/day | 100 |
-| Monthly API calls | 600 × 22 × 100 = 1.32 million |
-| Peak active sessions | 150, one request each per 15 seconds |
-| Peak assumed request rate | 10 requests/second |
-
-A separate local capacity revision, not included in this current main checkout, used a warm fixture with 3,000 accounts, 30 organisations, 300 teams, 90 integrations, 27,000 activity rows and 9,000 identities. The 150-session mixed test completed **600/600 requests, zero errors or scope-check failures, p95 56.68 ms** over 60 seconds. Its active sample was the first 150 accounts, not every tenant distribution.
-
-The stronger coordinated burst used four local API workers: API 4 CPUs/2 GiB, generator 2 CPUs/1 GiB, DB 2 CPUs/1 GiB on the same host, with 40 warm-up calls. All 3,000 client tasks were in flight, but launches spread over several seconds.
-
-| Historical local capacity-branch burst | Result |
-| --- | --- |
-| Workspace, 20-second timeout | 799/3,000 succeeded; 2,201 read timeouts |
-| Workspace, 120-second timeout | 3,000/3,000 succeeded; p95 73.08 seconds |
-| Mixed endpoints, 120-second timeout | 3,000/3,000 succeeded; p95 65.87 seconds |
-
-Longer-deadline runs had zero failures under implemented checks. They still fail the five-second exploratory latency goal. A longer timeout is not a throughput fix and does not meet the frontend’s 15-second or configured API Lambda 30-second timeout.
-
-The separate capacity revision included early connection release, reusable SQL structures, combined summaries, review pagination and an experimental per-process request limit. Those changes and its Docker lab scripts are **not in the current main checkout**. The results are historical evidence for that revision, not reproducible validation of this checkout or the public deployment.
-
-The current checkout provides a simpler local read-only harness. Start the local API, supply synthetic/test account session tokens privately through `DATAHUB_TEST_SESSION_COOKIES`, then run from `backend`:
+Run backend tests:
 
 ```powershell
-python -m scripts.load_test --url http://127.0.0.1:8000 --vus 150 --duration-seconds 300 --interval-seconds 15
+cd backend
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Use distinct test sessions to represent distinct users; the harness otherwise cycles the supplied cookies. Do not put their values in source or reports. This script does not seed 3,000 accounts or reproduce the separate mixed-endpoint lab. The 3,000-user assumptions remain the design target; repeat capacity validation against the intended submitted revision before claiming it is verified. No live Google login, browser rendering, concurrent provider sync or deployed-cloud capacity is established by these historical runs.
+Run frontend checks:
 
-## Deployment and operations
+```powershell
+cd frontend
+npm run lint
+npm run build
+```
 
-The public application is already deployed on Vercel/AWS/Neon. Cloud Run scripts are an optional alternative, not the current production architecture.
+Run infrastructure checks from the project root:
 
-[CI/CD](.github/workflows/ci-cd.yml) runs backend tests, infrastructure sequencing checks, frontend lint/build and dependency scans on pushes/PRs. After checks pass, pushes to `main` publish the backend image and update the two Lambda functions. GitHub OIDC supplies temporary deployment credentials. Vercel has a separate Git deployment integration.
+```powershell
+python -m unittest discover -s infrastructure
+```
 
-[aws_lambda.py](infrastructure/aws_lambda.py) contains setup, image publishing, function updates, scheduling, Google federation and budget setup. [Dockerfile.lambda](Dockerfile.lambda) packages API/worker. Set the frontend API destination in [vercel.json](frontend/vercel.json), configure the production Google origin and supply both backend functions with required environment settings.
+On 19 December 2026, the current main checkout passed **75 backend tests** using the default test fixtures, with one Mangum deprecation warning.
 
-Source defaults: API 256 MB/30 seconds, worker 512 MB/five minutes, up to eight jobs per worker invocation. These are not freshly verified live settings. The earlier observed account concurrency quota was 10; review compute, quota and database connection budgets before a larger rollout.
+The default fixtures use SQLite and simulated external services. A separate PostgreSQL test database can be configured using `DATAHUB_TEST_DATABASE_URL`.
 
-AWS code releases do not automatically apply migrations. Back up first, run compatible Alembic migrations through the direct connection, then release dependent code. For rollback, use a known-good image and compatible frontend/schema. Keep the encryption key stable across API and worker.
+These tests do not replace live provider or production verification.
 
-| Monitor | Purpose |
-| --- | --- |
-| `/api/health`, `/api/health/db` | App and DB connection checks |
-| Admin → Synchronisation | Job status, counts, duration and provider failures |
-| CloudWatch `/aws/lambda/datahub-api` | API runtime errors |
-| CloudWatch `/aws/lambda/datahub-sync` | Worker summaries/failures |
-| Database/provider dashboards | Storage, connections, credentials, permissions and rate limits |
+### Evaluation Cases
 
-Empty Member view: check membership → successful sync → resource assignment → confirmed identity → filters. Stale data: check sync history/worker logs. Slow requests: measure database waits, SQL time, cold starts and API resources before increasing concurrency.
+| Test | Expected | Actual |
+|---|---|---|
+| Role-based visibility | Different records for each role | Admin: 4, Manager: 2, Member: 1 |
+| Unassigned team access | No records | Zero records |
+| Cross-organisation resource assignment | Reject request | HTTP 403 |
+| Branch filtering and pagination | Correct authorised totals | Passed |
+| Shared Jira board collection | No duplicate boards | Passed |
+| Same board ID across integrations | Keep records separate | Passed |
+| UTC date filtering | Correct matching records | Passed |
+| Private Calendar events | Exclude restricted events | Passed |
+| Calendar attendee access | Return matching events only | Passed |
+| Disabled user session | Reject old session | HTTP 401 |
+| Duplicate sync request | Prevent duplicate active jobs | HTTP 409 |
+| Member accessing audit history | Reject request | HTTP 403 |
+| CSV formula-like content | Neutralise formulas | Passed |
+| Updated identity mapping | Recalculate personal visibility | Passed |
 
-Infrastructure config retains logs for three days and two ECR images. A US$0.75 monthly budget alerts at 50%, 80% and 100%; it does not stop spending. Review actual bills, credential rotation and storage growth. Automatic latency/failure/freshness alarms and a tested restore procedure remain improvements, not completed controls.
+### Failure and Weakness Cases
 
+The following results were recorded on a separate local capacity-testing revision.
 
-## Decisions and AI working log
+| Test | Expected | Actual | Limitation |
+|---|---|---|---|
+| 3,000-client workspace burst | Complete within 20 seconds | 799 succeeded; 2,201 timed out | Throughput insufficient for the burst |
+| Workspace burst with extended timeout | P95 within 5 seconds | P95 73.08 seconds | High response latency |
+| Mixed-endpoint burst | P95 within 5 seconds | P95 65.87 seconds | High latency under simultaneous load |
 
-These are implementation choices and assumptions, not stakeholder approvals.
+Increasing the timeout allowed more requests to complete but did not solve the performance issue.
 
-| Decision | Reason / trade-off |
-| --- | --- |
-| PostgreSQL shared database | Related data and consistent transactions; schema updates need migrations |
-| Raw and processed separation | Retry processing without re-fetching; more storage/privacy responsibility |
-| Separate API and worker | Browsing avoids provider latency; data is a snapshot |
-| Explicit resource/identity mappings | Avoid guessed access; requires Admin setup |
-| Lambda, Vercel and Neon | Low idle administration; cold starts and separate releases need care |
-| Rule-based insights/assistant | Explainable, no model API cost; limited question understanding |
-| Shared modules and DB-backed queue | Practical for one developer; DB/worker throughput needs monitoring |
+These historical results do not represent the current main checkout or production capacity.
 
-AI helped with code, tests, troubleshooting and documentation; Lovable was also used for UI work. Three useful instructions were: check role visibility and why a Member view is empty; fit deployment to the assessment budget; keep frontend API functions/pages/components separate while improving sign-in and readability.
+## 10. Design for 3,000 Users
 
-Two corrections were rejecting an over-budget ECS/load-balancer plan in favour of Lambda/Vercel, and correcting summaries that mixed local tests with live verification. The burst tests retain their actual deadlines/latency rather than being described as production success.
+I designed the application for an expected population of 3,000 registered users, not 3,000 simultaneous requests.
 
-The local one-page Part C reflection covers these contributions/instructions, two mistakes, learning Lambda container deployment, stakeholder questions and another-week priorities. Lambda container deployment was a new technology in the working reflection: learning used AWS documentation, the Dockerfile and the release script to understand image entrypoints, memory and timeout settings. The owner must verify this personal account and understand submitted code. The reflection's earlier test count is historical; later figures are above.
+### Usage Assumptions
 
+| Metric | Assumption |
+|---|---|
+| Registered users | 3,000 |
+| Daily active users | 600 |
+| Working days per month | 22 |
+| API requests per active user per day | 100 |
+| Monthly API requests | 1.32 million |
+| Peak active sessions | 150 |
+| Peak request rate | Approximately 10 requests/second |
+
+### Scalability Approach
+
+- Store provider snapshots instead of calling external APIs on every page request.
+- Separate API requests from background synchronisation.
+- Use database indexes and pagination.
+- Use incremental collection where supported.
+- Process multiple integration jobs concurrently.
+- Use managed serverless compute and PostgreSQL.
+
+A separate local capacity-testing revision completed 600 requests across 150 simulated sessions with zero errors and a P95 response time of 56.68 ms.
+
+That result was obtained using local synthetic data and does not certify the current production deployment.
+
+The observed AWS account concurrency quota is 10. Before supporting the full expected population, I would review this quota, database connection limits, query performance and worker throughput, and repeat load testing against the submitted revision.
+
+## 11. Cloud Deployment and CI/CD
+
+The application is deployed using:
+
+| Service | Purpose |
+|---|---|
+| Vercel | React frontend |
+| AWS Lambda — API | Backend requests |
+| AWS Lambda — Worker | Provider synchronisation |
+| Amazon ECR | Backend container images |
+| Amazon EventBridge | Scheduled worker execution |
+| Amazon CloudWatch | Logs and monitoring |
+| Neon PostgreSQL | Managed database |
+| AWS Budgets | Cost alerts |
+
+### Deployment Pipeline
+
+```mermaid
+flowchart LR
+    A[Git Push] --> B[GitHub Actions]
+    B --> C[Tests and Scans]
+    C --> D[Docker Build]
+    D --> E[Amazon ECR]
+    E --> F[Lambda Deployment]
+
+    A --> G[Vercel Build]
+    G --> H[Frontend Deployment]
+```
+
+GitHub Actions runs backend tests, infrastructure checks, dependency scans, frontend lint and build checks.
+
+After successful checks on the main branch, the backend image is published to ECR and the Lambda functions are updated.
+
+GitHub OIDC provides temporary AWS deployment credentials instead of permanent access keys.
+
+Vercel deploys the frontend separately through its Git integration.
+
+The deployment scripts are available in [infrastructure](infrastructure), and the workflow is available in [.github/workflows](.github/workflows).
+
+Database migrations are applied separately before deploying changes that depend on a new schema.
+
+## 12. Estimated Monthly Cloud Cost
+
+The following is a provisional budget estimate for 3,000 registered users based on the usage assumptions above.
+
+| Service | Estimated monthly cost |
+|---|---:|
+| AWS Lambda API and worker | $5–15 |
+| Neon PostgreSQL | $20–50 |
+| Vercel | $20–30 |
+| ECR, CloudWatch and EventBridge | $1–5 |
+| Network and additional usage | $0–10 |
+| **Total estimated budget** | **$46–110/month** |
+
+These are planning allowances rather than verified provider quotations. Actual costs depend on execution duration, memory, database compute, storage, network usage and subscription requirements.
+
+For assessment traffic, I use available free allowances and credits to minimise costs.
+
+An AWS monthly budget alert of $0.75 is configured with notifications at 50%, 80% and 100%. The alert does not automatically stop spending.
+
+## 13. Security and Safety
+
+- Credentials and environment configuration are excluded from the repository.
+- Provider tokens are encrypted before database storage.
+- Google identity credentials are verified in the backend.
+- Session tokens are stored as hashes.
+- Production session cookies use HTTP-only, Secure and SameSite settings.
+- Backend permissions are applied before returning records, totals, insights or exports.
+- Request inputs are validated using Pydantic and database constraints.
+- GitHub and Jira webhook signatures are verified.
+- CSV exports neutralise spreadsheet formula-like values.
+- Provider data is treated as untrusted input.
+- The workplace assistant does not send workplace information to an external AI service.
+
+The application uses read-oriented provider integrations and does not modify external provider records.
+
+## 14. Monitoring and Maintenance
+
+| Monitoring method | Purpose |
+|---|---|
+| `/api/health` | Application health |
+| `/api/health/db` | Database connectivity |
+| CloudWatch API logs | Backend errors and execution details |
+| CloudWatch worker logs | Sync execution and failures |
+| Sync history | Job status, duration and record counts |
+| Neon dashboard | Database usage and connections |
+| AWS Budgets | Cloud spending |
+
+### Troubleshooting
+
+| Issue | Checks |
+|---|---|
+| Sign-in failure | Google configuration, invitation and account status |
+| Empty Member dashboard | Team membership, resource assignment, identity mapping and filters |
+| Stale provider data | Sync history, worker logs and provider credentials |
+| Slow API requests | Database queries, connection waits, cold starts and concurrency |
+| Failed deployment | GitHub Actions, ECR image and Lambda logs |
+
+For maintenance, I would review failed jobs, database growth, provider credentials, dependencies and cloud costs regularly.
+
+Before schema changes, I would back up the database and apply compatible migrations.
+
+## 15. Decisions and Trade-offs
+
+| Decision | Reason and trade-off |
+|---|---|
+| PostgreSQL instead of NoSQL | Related data and strong constraints; requires schema migrations |
+| Shared database | Easier maintenance for one developer; requires strict tenant isolation |
+| Separate raw and processed data | Supports reprocessing; increases storage requirements |
+| Separate API and worker | Keeps provider latency away from browsing; introduces background job management |
+| Database-backed queue | Avoids another managed service; queue throughput needs monitoring |
+| Explicit identity mapping | Prevents guessed access; requires Admin configuration |
+| Serverless deployment | Reduces infrastructure maintenance; introduces cold starts and quotas |
+| Rule-based insights | Explainable and low-cost; limited compared with an LLM |
+
+I made these choices to keep the application manageable for one developer while maintaining clear boundaries between collection, processing, access control and presentation.
+
+### Questions and Assumptions
+
+The main uncertainties I considered were:
+
+- How much activity should each role be allowed to see?
+- How frequently should provider data be refreshed?
+- How many of the 3,000 registered users would be active simultaneously?
+- How much historical provider data should be retained?
+
+I assumed Managers should see assigned team resources, Members should see their own matching activity, and periodic synchronisation is sufficient for the current use case.
+
+These are my implementation assumptions, not confirmed stakeholder decisions.
+
+## 16. Known Limitations
+
+- Provider information is based on stored snapshots rather than real-time data.
+- Provider API permissions, rate limits and collection windows affect available records.
+- Full historical snapshots are not retained.
+- Lambda cold starts and database activation can increase response time.
+- Current AWS concurrency limits restrict large simultaneous workloads.
+- Production capacity for 3,000 users has not yet been validated.
+- Some queries and access-review operations require further optimisation for larger datasets.
+- The workplace assistant uses rules and keyword matching rather than an LLM.
+- Automated latency and freshness alerts and a tested database restore procedure remain future improvements.
+
+## 17. AI Usage
+
+I used AI tools during development for architecture planning, implementation, debugging, testing, UI improvements and cloud deployment.
+
+I reviewed the suggested changes, tested the application and corrected unsuitable approaches, including an initial deployment plan that did not fit my budget and performance summaries that mixed local results with production verification.
+
+AI is used as a development tool. The application itself does not depend on a paid LLM service.
+
+My separate one-page AI working log and reflection covers the instructions I gave AI, mistakes I identified, technologies I learned, stakeholder questions and future improvements.
+
+## 18. Supporting Documentation
+
+- [Evaluation Report](docs/evaluation.md)
+- [Technology Decisions](docs/technology-decisions.md)
+- [Operations Guide](docs/operations.md)
+- [Security and Limitations](docs/security-limitations.md)
+- [Database Diagram](docs/database-diagram.md)
+- [User Linking Guide](docs/user-linking.md)
+
+The demo video, assessor access details and one-page AI reflection are provided separately.
